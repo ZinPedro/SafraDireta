@@ -438,10 +438,16 @@ export function adaptarAnuncioDaApiParaFrontend(
     "Produtor Rural";
   const resolvedFarmName =
     apiAd.farmName ||
+    apiAd.vendedor?.farmName ||
     apiAd.nomePropriedade ||
     fallbackLocal?.farmName ||
     knownMeta?.farmName ||
     "Fazenda";
+  const resolvedHasVerifiedBadge = Boolean(
+    apiAd.hasVerifiedBadge ??
+      apiAd.vendedor?.hasVerifiedBadge ??
+      fallbackLocal?.hasVerifiedBadge
+  );
 
   const isAnimal = apiAd.categoria === "ANIMAL" || Boolean(apiAd.quantidadeCabecas);
   const midias = Array.isArray(apiAd.midias) ? apiAd.midias : [];
@@ -554,6 +560,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       atualizadoEm: apiAd.atualizadoEm,
       status,
       seloVerificado: true,
+      hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
       observacoesEncerramento,
@@ -615,6 +622,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       atualizadoEm: apiAd.atualizadoEm,
       status,
       seloVerificado: true,
+      hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
       observacoesEncerramento,

@@ -5,7 +5,9 @@ import { useAuth } from "../../context/authContext";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { Avatar } from "../../components/Avatar";
+import { obterSeloVerificadoProdutor } from "../admin/adminStorage";
 import { obterAnuncioPorId } from "../ads/adsStorage";
 import defaultFarmImage from "../../assets/images/farm-landscape.jpeg";
 import harvestSunsetImage from "../../assets/images/harvest-sunset.jpeg";
@@ -438,6 +440,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
         categoria: draft.anuncio.categoria,
         contraparteNome: draft.vendedorNome,
         contraparteFarm: draft.anuncio.farmName,
+        contraparteVerificado: obterSeloVerificadoProdutor(draft.vendedorId),
         isComprador: true,
       }
     : activeChat
@@ -453,6 +456,10 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
           activeChat.compradorId === userId ? activeChat.vendedorNome : activeChat.compradorNome,
         contraparteFarm:
           activeChat.compradorId === userId ? activeChat.vendedorFarmName : undefined,
+        contraparteVerificado:
+          activeChat.compradorId === userId
+            ? obterSeloVerificadoProdutor(activeChat.vendedorId)
+            : false,
         isComprador: activeChat.compradorId === userId,
       }
     : null;
@@ -634,6 +641,10 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                         <Icon name="user" /> {loteContexto.isComprador ? "Vendedor: " : "Comprador: "}
                         <strong>{loteContexto.contraparteNome}</strong>
                         {loteContexto.contraparteFarm ? ` (${loteContexto.contraparteFarm})` : ""}
+                        <VerifiedBadge
+                          variant="compact"
+                          verified={loteContexto.contraparteVerificado}
+                        />
                       </span>
                     </div>
                   </div>

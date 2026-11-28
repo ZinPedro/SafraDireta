@@ -143,6 +143,8 @@ export function getNotificationIcon(tipo: AppNotification["tipo"]) {
       return "box" as const;
     case "FAVORITE_PAUSED":
       return "pause" as const;
+    case "VERIFIED_BADGE_GRANTED":
+      return "shield" as const;
     default:
       return "bell" as const;
   }
@@ -151,6 +153,7 @@ export function getNotificationIcon(tipo: AppNotification["tipo"]) {
 export function getNotificationToneClass(tipo: AppNotification["tipo"]): string {
   switch (tipo) {
     case "CHAT_MESSAGE":
+    case "VERIFIED_BADGE_GRANTED":
       return "notif-item__icon--chat";
     case "DOCUMENT_REQUEST":
     case "DOCUMENT_APPROVED":

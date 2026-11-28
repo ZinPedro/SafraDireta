@@ -4,7 +4,8 @@ export type NotificationType =
   | "DOCUMENT_APPROVED"
   | "DOCUMENT_REJECTED"
   | "FAVORITE_CLOSED"
-  | "FAVORITE_PAUSED";
+  | "FAVORITE_PAUSED"
+  | "VERIFIED_BADGE_GRANTED";
 
 export interface AppNotification {
   id: string;

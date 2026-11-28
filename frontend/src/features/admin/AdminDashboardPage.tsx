@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { useAuth } from "../../context/authContext";
 import { clearSession } from "../../context/session";
 import { routes } from "../../data/site";
@@ -17,6 +18,8 @@ import {
   type ProducerDocMetadata,
   type ProducerGovernanceRecord,
   type SuspensionDurationDays,
+  alterarSeloVerificadoEmpresaAdmin,
+  alterarSeloVerificadoProdutorAdmin,
   aprovarEmpresaAdmin,
   autenticarAdmin,
   atualizarAuditoriaProdutorAdmin,
@@ -701,6 +704,34 @@ export function AdminDashboardPage() {
     );
   };
 
+  const handleToggleSeloProdutor = (produtorId: string, seloAtual?: boolean) => {
+    const conceder = !seloAtual;
+    const novaLista = alterarSeloVerificadoProdutorAdmin(produtorId, conceder);
+    setProdutores(novaLista);
+    setEmpresas(listarEmpresasAdmin());
+    const prodAtualizado = novaLista.find((p) => p.id === produtorId);
+    if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
+      setInspectProducerTarget(prodAtualizado);
+    }
+    showToast(
+      conceder
+        ? "Selo Vendedor Verificado concedido! O produtor foi notificado."
+        : "Selo Vendedor Verificado revogado com registro em auditoria."
+    );
+  };
+
+  const handleToggleSeloEmpresa = (empresaId: string, seloAtual?: boolean) => {
+    const conceder = !seloAtual;
+    const novaListaEmp = alterarSeloVerificadoEmpresaAdmin(empresaId, conceder);
+    setEmpresas(novaListaEmp);
+    setProdutores(listarProdutoresAdmin());
+    showToast(
+      conceder
+        ? "Selo Vendedor Verificado concedido à empresa! Notificação enviada."
+        : "Selo Vendedor Verificado revogado da empresa."
+    );
+  };
+
   const handleSalvarNotasAuditoria = (produtorId: string) => {
     setIsSavingNotes(true);
     const novaLista = salvarObservacoesAuditoriaAdmin(produtorId, auditNotesDraft);
@@ -1248,6 +1279,20 @@ export function AdminDashboardPage() {
                             ✅ Aprovar Empresa
                           </button>
                         )}
+                        {emp.estado === "APROVADA" && (
+                          <button
+                            type="button"
+                            className={`button button--small ${
+                              emp.hasVerifiedBadge ? "button--outline" : "button--secondary"
+                            }`}
+                            onClick={() => handleToggleSeloEmpresa(emp.id, emp.hasVerifiedBadge)}
+                            title="Decisão independente da aprovação cadastral da empresa"
+                          >
+                            {emp.hasVerifiedBadge
+                              ? "↩ Revogar Selo Verificado"
+                              : "🏅 Conceder Selo Verificado"}
+                          </button>
+                        )}
                         {emp.estado !== "REJEITADA" && (
                           <button
                             type="button"
@@ -1606,6 +1651,11 @@ export function AdminDashboardPage() {
                                 🔍 Pendente
                               </span>
                             )}
+                            <VerifiedBadge
+                              variant="full"
+                              verified={Boolean(prod.hasVerifiedBadge)}
+                              showUnverifiedLabel
+                            />
                           </div>
                           <span>{prod.farmName}</span>
                           <small>{prod.email}</small>
@@ -2879,6 +2929,11 @@ export function AdminDashboardPage() {
                   >
                     {ficha.revisadoPeloAdmin ? "👁️ Revisado pelo Admin" : "🔍 Pendente de Checagem"}
                   </span>
+                  <VerifiedBadge
+                    variant="full"
+                    verified={ficha.hasVerifiedBadge}
+                    showUnverifiedLabel
+                  />
                   <button
                     type="button"
                     className="icon-button"
@@ -3275,6 +3330,46 @@ export function AdminDashboardPage() {
                     {ficha.revisadoPeloAdmin
                       ? "↩ Desmarcar Checagem (Voltar para Pendente)"
                       : "👁️ Marcar como Checado / Conforme"}
+                  </button>
+                </div>
+
+                {/* US-036: Selo de Vendedor Verificado (Decisão Independente da Habilitação) */}
+                <div
+                  style={{
+                    marginTop: "1rem",
+                    paddingTop: "1rem",
+                    borderTop: "1px dashed rgba(30, 86, 49, 0.25)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "1rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <strong style={{ display: "block", fontSize: "0.92rem", color: "#14532d" }}>
+                      🏅 Selo de Vendedor Verificado (Decisão Independente)
+                    </strong>
+                    <small style={{ color: "#475569", display: "block", marginTop: "0.2rem" }}>
+                      {ficha.hasVerifiedBadge
+                        ? `Concedido${
+                            ficha.seloVerificadoEm
+                              ? ` em ${formatDateTimeBR(ficha.seloVerificadoEm)}`
+                              : ""
+                          }${ficha.seloVerificadoPor ? ` por ${ficha.seloVerificadoPor}` : ""}.`
+                        : "Produtor habilitado sem selo verificado. Conceda somente após auditar CAR, Inscrição Estadual ou documentação empresarial."}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className={`button button--small ${
+                      ficha.hasVerifiedBadge ? "button--outline admin-btn-danger" : "button--primary"
+                    }`}
+                    onClick={() => handleToggleSeloProdutor(ficha.id, ficha.hasVerifiedBadge)}
+                  >
+                    {ficha.hasVerifiedBadge
+                      ? "↩ Revogar Selo Verificado"
+                      : "🏅 Conceder Selo Verificado"}
                   </button>
                 </div>
               </div>

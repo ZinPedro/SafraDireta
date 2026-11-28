@@ -90,7 +90,12 @@ import {
   payloadGraosParaBackend,
   KNOWN_AD_METADATA,
 } from "./adsApi";
-import { BUYER_ONLY_ACCOUNT_IDS, listarProdutoresAdmin, resolverDadosConta } from "../admin/adminStorage";
+import {
+  BUYER_ONLY_ACCOUNT_IDS,
+  listarProdutoresAdmin,
+  obterSeloVerificadoProdutorExplicito,
+  resolverDadosConta,
+} from "../admin/adminStorage";
 
 const STORAGE_KEY = "safradireta_anuncios";
 
@@ -105,6 +110,7 @@ export interface PublicProducerProfile {
   publicPhone: string;
   categories: string[];
   hasOwnTransport: boolean;
+  hasVerifiedBadge: boolean;
   seloVerificado: boolean;
   bannerUrl?: string;
 }
@@ -294,11 +300,18 @@ export function hidratarAnuncioComPerfil<T extends MarketplaceAd>(anuncio: T): T
       localStorage.getItem(`safradireta_avatar_${anuncio.vendedorId}`) ||
       anuncio.vendedorAvatar;
 
+    const localBadge = obterSeloVerificadoProdutorExplicito(anuncio.vendedorId);
+    const hasVerifiedBadge =
+      localBadge !== undefined
+        ? localBadge
+        : Boolean(anuncio.hasVerifiedBadge ?? parsed?.seller?.hasVerifiedBadge);
+
     return {
       ...anuncio,
       farmName: farmName || anuncio.farmName,
       vendedorNome: vendedorNome || anuncio.vendedorNome,
       vendedorAvatar: vendedorAvatar || anuncio.vendedorAvatar,
+      hasVerifiedBadge,
     };
   } catch {
     return anuncio;
@@ -745,6 +758,12 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
         localStorage.getItem(`safradireta_farm_banner_${vendedorId}`) ||
         undefined;
 
+      const localBadge = obterSeloVerificadoProdutorExplicito(vendedorId);
+      const hasVerifiedBadge =
+        localBadge !== undefined
+          ? localBadge
+          : Boolean(parsed?.seller?.hasVerifiedBadge ?? anuncioVendedor?.hasVerifiedBadge);
+
       return {
         id: vendedorId,
         nome,
@@ -762,7 +781,8 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
             ? ["Grãos e Café"]
             : ["Boi Gordo"],
         hasOwnTransport: Boolean(parsed?.seller?.hasOwnTransport ?? anuncioVendedor),
-        seloVerificado: true,
+        hasVerifiedBadge,
+        seloVerificado: hasVerifiedBadge,
       };
     }
   } catch {
@@ -780,6 +800,10 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
       localStorage.getItem(`safradireta_farm_banner_${vendedorId}`) ||
       undefined;
 
+    const localBadge = obterSeloVerificadoProdutorExplicito(vendedorId);
+    const hasVerifiedBadge =
+      localBadge !== undefined ? localBadge : Boolean(anuncioVendedor.hasVerifiedBadge);
+
     return {
       id: vendedorId,
       nome: anuncioVendedor.vendedorNome,
@@ -792,7 +816,8 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
       publicPhone: isCurrentUser && session?.conta.telefone ? session.conta.telefone : "",
       categories: anuncioVendedor.categoria === "GRAOS" ? ["Grãos e Café"] : ["Boi Gordo"],
       hasOwnTransport: true,
-      seloVerificado: true,
+      hasVerifiedBadge,
+      seloVerificado: hasVerifiedBadge,
     };
   }
 

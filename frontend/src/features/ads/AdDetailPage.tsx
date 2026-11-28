@@ -4,6 +4,7 @@ import { useAuth } from "../../context/authContext";
 import { ADMIN_SECRET_SLUG, routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { Avatar } from "../../components/Avatar";
 import farmImage from "../../assets/images/farm-landscape.jpeg";
 import { liberarAnuncioModeracao, pausarAnuncioModeracao } from "../admin/adminStorage";
@@ -1761,6 +1762,12 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                   <div className="ad-producer-preview-titles">
                     <h3 className="ad-producer-preview-name">
                       {producerProfile?.farmName || anuncio.farmName}
+                      <VerifiedBadge
+                        variant="compact"
+                        verified={Boolean(
+                          producerProfile?.hasVerifiedBadge ?? anuncio.hasVerifiedBadge
+                        )}
+                      />
                     </h3>
                     <p className="ad-producer-preview-owner">Produtor: {anuncio.vendedorNome}</p>
                   </div>

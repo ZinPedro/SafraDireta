@@ -8,6 +8,7 @@ import {
   listarEmpresasPendentesApi,
   suspenderContaApi,
 } from "./adminApi";
+import { criarNotificacao } from "../notifications/notificationsStorage";
 
 // ---------------------------------------------------------------------------
 // Credenciais Oficiais de Demonstração do Backoffice
@@ -99,6 +100,10 @@ export interface CorporateVerificationRecord {
   motivoRejeicao?: string;
   submetidoEm: string;
   analisadoEm?: string;
+  // US-036: Selo de Vendedor Verificado (decisão independente da aprovação)
+  hasVerifiedBadge?: boolean;
+  seloVerificadoEm?: string;
+  seloVerificadoPor?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +128,9 @@ export interface PunishmentHistoryEntry {
     | "BANIMENTO"
     | "REATIVACAO"
     | "CONTESTACAO_ACEITA"
-    | "CONTESTACAO_NEGADA";
+    | "CONTESTACAO_NEGADA"
+    | "SELO_VERIFICADO_CONCEDIDO"
+    | "SELO_VERIFICADO_REVOGADO";
   motivo: string;
   prazoDias?: SuspensionDurationDays;
   suspensoAte?: string | null;
@@ -156,6 +163,11 @@ export interface ProducerGovernanceRecord {
   auditadoEm?: string;
   auditadoPor?: string;
   observacoesAuditoria?: string;
+
+  // US-036: Selo de Vendedor Verificado (decisão independente da habilitação)
+  hasVerifiedBadge?: boolean;
+  seloVerificadoEm?: string;
+  seloVerificadoPor?: string;
 
   // Documentos Oficiais de Identificação (PF)
   documentosStatus?: {
@@ -2420,6 +2432,9 @@ export interface ProducerFullProfileData {
   auditadoEm?: string;
   auditadoPor?: string;
   observacoesAuditoria?: string;
+  hasVerifiedBadge: boolean;
+  seloVerificadoEm?: string;
+  seloVerificadoPor?: string;
   farmName: string;
   bio?: string;
   endereco: {
@@ -2513,6 +2528,8 @@ export function obterFichaCompletaProdutor(produtorId: string): ProducerFullProf
         }
       : undefined;
 
+  const hasVerifiedBadge = Boolean(prod.hasVerifiedBadge || empresaPJ?.hasVerifiedBadge);
+
   return {
     id: prod.id,
     tipoDocumento: prod.tipoDocumento,
@@ -2527,6 +2544,9 @@ export function obterFichaCompletaProdutor(produtorId: string): ProducerFullProf
     auditadoEm: prod.auditadoEm,
     auditadoPor: prod.auditadoPor,
     observacoesAuditoria: prod.observacoesAuditoria,
+    hasVerifiedBadge,
+    seloVerificadoEm: prod.seloVerificadoEm || empresaPJ?.seloVerificadoEm,
+    seloVerificadoPor: prod.seloVerificadoPor || empresaPJ?.seloVerificadoPor,
     farmName: prod.farmName,
     bio:
       profile?.seller?.bio ||
@@ -2546,3 +2566,213 @@ export function obterFichaCompletaProdutor(produtorId: string): ProducerFullProf
     documentosStatus: prod.documentosStatus,
   };
 }
+
+// ---------------------------------------------------------------------------
+// US-036: Governança Independente do Selo de Vendedor Verificado
+// ---------------------------------------------------------------------------
+
+export function obterSeloVerificadoProdutorExplicito(
+  produtorId?: string | null
+): boolean | undefined {
+  if (!produtorId || typeof localStorage === "undefined") return undefined;
+  try {
+    const rawProducers = localStorage.getItem(ADMIN_PRODUCERS_STORAGE_KEY);
+    if (rawProducers) {
+      const lista = JSON.parse(rawProducers) as ProducerGovernanceRecord[];
+      if (Array.isArray(lista)) {
+        const prod = lista.find((p) => p.id === produtorId);
+        if (prod && typeof prod.hasVerifiedBadge === "boolean") {
+          return prod.hasVerifiedBadge;
+        }
+      }
+    }
+
+    const rawPj = localStorage.getItem(ADMIN_PJ_STORAGE_KEY);
+    if (rawPj) {
+      const empresas = JSON.parse(rawPj) as CorporateVerificationRecord[];
+      if (Array.isArray(empresas)) {
+        const emp = empresas.find((e) => e.id === produtorId);
+        if (emp && typeof emp.hasVerifiedBadge === "boolean") {
+          return emp.hasVerifiedBadge;
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return undefined;
+}
+
+export function obterSeloVerificadoProdutor(produtorId?: string | null): boolean {
+  return Boolean(obterSeloVerificadoProdutorExplicito(produtorId));
+}
+
+function emitirEventoSeloVerificado(produtorId: string, hasVerifiedBadge: boolean): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("safra:verified-badge-updated", {
+        detail: { produtorId, hasVerifiedBadge },
+      })
+    );
+  }
+}
+
+export function alterarSeloVerificadoProdutorAdmin(
+  produtorId: string,
+  conceder: boolean,
+  operador?: string
+): ProducerGovernanceRecord[] {
+  const lista = listarProdutoresAdmin();
+  const session = getSession();
+  const autor =
+    operador?.trim() ||
+    session?.conta?.nome ||
+    "Auditor de Governança SafraDireta";
+  const agora = new Date().toISOString();
+
+  let targetProd: ProducerGovernanceRecord | null = null;
+
+  const atualizada = lista.map((p) => {
+    if (p.id !== produtorId) return p;
+
+    const historicoEntry: PunishmentHistoryEntry = {
+      id: `hist_badge_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      tipo: conceder ? "SELO_VERIFICADO_CONCEDIDO" : "SELO_VERIFICADO_REVOGADO",
+      motivo: conceder
+        ? "Selo de Vendedor Verificado concedido após auditoria documental."
+        : "Selo de Vendedor Verificado revogado pela Governança.",
+      data: agora,
+      autor,
+    };
+
+    const atualizado: ProducerGovernanceRecord = {
+      ...p,
+      hasVerifiedBadge: conceder,
+      seloVerificadoEm: agora,
+      seloVerificadoPor: autor,
+      historicoPunicoes: [historicoEntry, ...(p.historicoPunicoes || [])],
+    };
+    targetProd = atualizado;
+    return atualizado;
+  });
+
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(ADMIN_PRODUCERS_STORAGE_KEY, JSON.stringify(atualizada));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Sincroniza registro PJ se existir empresa correspondente
+  if (targetProd) {
+    const prodRef: ProducerGovernanceRecord = targetProd;
+    try {
+      const empresas = listarEmpresasAdmin();
+      const docDigits = prodRef.documento.replace(/\D/g, "");
+      let mudouPj = false;
+      const empresasAtualizadas = empresas.map((e) => {
+        const match =
+          e.id === prodRef.id ||
+          (docDigits && e.cnpj.replace(/\D/g, "") === docDigits) ||
+          (prodRef.email && e.email.toLowerCase() === prodRef.email.toLowerCase());
+        if (!match) return e;
+        mudouPj = true;
+        return {
+          ...e,
+          hasVerifiedBadge: conceder,
+          seloVerificadoEm: agora,
+          seloVerificadoPor: autor,
+        };
+      });
+      if (mudouPj && typeof localStorage !== "undefined") {
+        localStorage.setItem(ADMIN_PJ_STORAGE_KEY, JSON.stringify(empresasAtualizadas));
+      }
+    } catch {
+      /* ignore */
+    }
+
+    if (conceder) {
+      criarNotificacao({
+        usuarioId: prodRef.id,
+        tipo: "VERIFIED_BADGE_GRANTED",
+        titulo: "Parabéns! Você recebeu o selo Vendedor Verificado",
+        mensagem:
+          "Sua documentação rural e cadastral foi auditada pelo SafraDireta. Seu perfil e suas ofertas agora exibem o selo de Vendedor Verificado.",
+        linkDestino: "/perfil",
+      });
+    }
+
+    emitirEventoSeloVerificado(prodRef.id, conceder);
+  }
+
+  return atualizada;
+}
+
+export function alterarSeloVerificadoEmpresaAdmin(
+  empresaId: string,
+  conceder: boolean,
+  operador?: string
+): CorporateVerificationRecord[] {
+  const empresas = listarEmpresasAdmin();
+  const session = getSession();
+  const autor =
+    operador?.trim() ||
+    session?.conta?.nome ||
+    "Auditor de Governança SafraDireta";
+  const agora = new Date().toISOString();
+
+  let targetEmp: CorporateVerificationRecord | null = null;
+
+  const atualizadas = empresas.map((e) => {
+    if (e.id !== empresaId) return e;
+    const atualizado: CorporateVerificationRecord = {
+      ...e,
+      hasVerifiedBadge: conceder,
+      seloVerificadoEm: agora,
+      seloVerificadoPor: autor,
+    };
+    targetEmp = atualizado;
+    return atualizado;
+  });
+
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(ADMIN_PJ_STORAGE_KEY, JSON.stringify(atualizadas));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Sincroniza registro de produtor (e dispara notificação + histórico de auditoria)
+  if (targetEmp) {
+    const empRef: CorporateVerificationRecord = targetEmp;
+    const produtores = listarProdutoresAdmin();
+    const cnpjDigits = empRef.cnpj.replace(/\D/g, "");
+    const prodMatch = produtores.find(
+      (p) =>
+        p.id === empRef.id ||
+        (cnpjDigits && p.documento.replace(/\D/g, "") === cnpjDigits) ||
+        (empRef.email && p.email.toLowerCase() === empRef.email.toLowerCase())
+    );
+
+    if (prodMatch) {
+      alterarSeloVerificadoProdutorAdmin(prodMatch.id, conceder, autor);
+    } else {
+      if (conceder) {
+        criarNotificacao({
+          usuarioId: empRef.id,
+          tipo: "VERIFIED_BADGE_GRANTED",
+          titulo: "Parabéns! Você recebeu o selo Vendedor Verificado",
+          mensagem:
+            "A documentação empresarial e rural da sua conta foi auditada pelo SafraDireta. Seu perfil e suas ofertas agora exibem o selo de Vendedor Verificado.",
+          linkDestino: "/perfil",
+        });
+      }
+      emitirEventoSeloVerificado(empRef.id, conceder);
+    }
+  }
+
+  return atualizadas;
+}
+

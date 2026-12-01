@@ -424,6 +424,18 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * O perfil não traz localização fixa da conta; a cidade e a UF são as da propriedade, quando vendedor.
 * Vitrine do produtor: `GET /api/anuncios?vendedorId=<id>` devolve só os lotes visíveis dele, com o mesmo formato e paginação do catálogo. O `id` do vendedor vem no detalhe do anúncio (`vendedor.id`) e na conversa.
 
+### Ficha de contas para moderação (US-044)   [IMPLEMENTADO]
+
+Só contas administrativas (sem token 401, conta comum 403). Exige a migration `13_sprint4_admin_permissoes.sql`.
+
+* `GET /api/admin/produtores?busca=&estado=HABILITADO|SUSPENSO|BANIDO&revisado=true|false&pagina=1&tamanho=20` lista contas com habilitação de vendedor (PF e PJ), mais recentes primeiro. Busca por nome, propriedade ou e-mail. Item: `{id, tipoDocumento: "CPF"|"CNPJ", nome, farmName, documento (mascarado), cidade, uf, dataEntrada, estado, revisadoPeloAdmin}`.
+* `GET /api/admin/produtores/{contaId}` devolve a ficha completa com os nomes de campo da ficha do front: `id, tipoDocumento, isPJ, nome, documento, email, telefone, avatarUrl, dataEntrada, estado, motivoPunicao, suspensoAte, banidoEm, revisadoPeloAdmin, auditadoEm, auditadoPor, observacoesAuditoria, farmName, bio, endereco {cep, logradouro, numero, complemento, bairro, cidade, uf}, hasOwnTransport, seloVerificado, categories, totalAnuncios, anunciosAtivos, anunciosPausados, anunciosBloqueados, representante {nome, cpf, vinculo} (só PJ), documentos [{id, tipo, status, motivoRecusa, enviadoEm, atualizadoEm, novaVersao}], historicoPunicoes [{id, tipo, motivo, prazoDias, suspensoAte, data, autor}]`.
+* `PATCH /api/admin/produtores/{contaId}/auditoria` com `{revisado: bool, observacoes?: string (até 2000)}` registra a revisão interna (quem e quando). Devolve `{revisadoPeloAdmin, auditadoEm, auditadoPor, observacoesAuditoria}`.
+* `estado` é derivado: `BANIDO` se banida; `SUSPENSO` se a conta está suspensa ou dentro do prazo de suspensão; senão `HABILITADO`.
+* A lista mascara o documento; o dado completo só vem na ficha. Cada consulta de ficha e cada revisão gravam um evento de auditoria (`ADMIN_CONSULTA_FICHA`, `ADMIN_AUDITORIA_CONTA`). A ficha nunca traz hash de senha, PIN, token nem o telefone de recuperação.
+* Conta que não é produtor (sem habilitação), administrativa ou inexistente dá 404.
+* Os erros destas rotas seguem o formato padrão `{erro: {codigo, mensagem, campos}}`.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -438,6 +450,7 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * Sprint 4: US-031 (`GET /api/notificacoes`, `GET /api/notificacoes/nao-lidas`, `POST /api/notificacoes/{id}/lida`, `POST /api/notificacoes/lidas`; avisos criados por chat, documentos e favoritos).
 * Sprint 4: US-033 (`GET /api/anuncios/{id}/localizacao`).
 * Sprint 4: US-035 (`GET /api/perfis/{contaId}`, filtro `vendedorId` em `GET /api/anuncios`).
+* Sprint 4: US-044 (`GET /api/admin/produtores`, `GET /api/admin/produtores/{contaId}`, `PATCH /api/admin/produtores/{contaId}/auditoria`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

@@ -57,6 +57,16 @@ def detalhe(anuncio_id: UUID, conn: Connection = Depends(get_connection)):
 
 
 @router.get(
+    "/anuncios/{anuncio_id}/localizacao",
+    summary="Localização aproximada do anúncio (US-033)",
+    description="Público. Só município, UF, região e, quando houver, um ponto com raio de incerteza "
+                "(mínimo 1 km). Nunca traz o endereço de retirada. Anúncio fora do ar dá 404.",
+)
+def localizacao(anuncio_id: UUID, conn: Connection = Depends(get_connection)):
+    return catalogo_service.localizacao_publica(conn, anuncio_id)
+
+
+@router.get(
     "/midias/{midia_id}",
     summary="Arquivo de uma foto ou vídeo do anúncio",
     description="Público. Só para mídias de anúncios ATIVOS. Serve o arquivo para o front exibir.",

@@ -392,6 +392,20 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * Vendedor aprova ou recusa: avisa o comprador (`DOCUMENT_APPROVED` ou `DOCUMENT_REJECTED`).
 * Anúncio pausado, vendido ou cancelado: avisa quem favoritou (`FAVORITE_PAUSED` ou `FAVORITE_CLOSED`, link `/favoritos`), exceto o dono. Reativar não avisa.
 
+### Localização aproximada do anúncio (US-033)   [IMPLEMENTADO]
+
+`GET /api/anuncios/{id}/localizacao` (público, sem login). Anúncio pausado, encerrado, bloqueado ou inexistente dá 404.
+
+```json
+{"anuncioId": "...", "cidade": "Campinas", "uf": "SP", "regiaoAproximada": "Polo de Campinas",
+ "aproximada": true, "coordenadas": null}
+```
+
+* Só município, UF e região. `coordenadas` vem `null` quando não há ponto publicado; quando há, vem `{latitude, longitude, precisaoMetros}`.
+* Um ponto só é publicado se o raio de incerteza for de 1000 m ou mais; pontos mais precisos são omitidos para não identificar a propriedade.
+* O endereço de retirada (rua, número, CEP, referência, coordenada exata) nunca aparece, nem aqui nem no detalhe do anúncio.
+* O servidor não geocodifica: o mapa continua sendo montado no front a partir de `cidade` e `uf`.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -404,6 +418,7 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * Sprint 4: US-029 (`POST /api/conversas/{id}/mensagens`, `GET /api/conversas/{id}/mensagens`, `POST /api/conversas/{id}/lidas`, primeira mensagem opcional em `POST /api/anuncios/{id}/conversas`).
 * Sprint 4: US-030 (`POST /api/conversas/{id}/mensagens/anexos`, `GET /api/conversas/{id}/anexos/{arquivoId}/link`, `GET /api/anexos/{token}`).
 * Sprint 4: US-031 (`GET /api/notificacoes`, `GET /api/notificacoes/nao-lidas`, `POST /api/notificacoes/{id}/lida`, `POST /api/notificacoes/lidas`; avisos criados por chat, documentos e favoritos).
+* Sprint 4: US-033 (`GET /api/anuncios/{id}/localizacao`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

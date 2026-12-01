@@ -217,3 +217,45 @@ def arquivo_da_midia(conn: Connection, midia_id) -> dict:
     if linha is None:
         raise nao_encontrado("Arquivo não encontrado.")
     return linha
+
+
+# Abaixo disso a coordenada identificaria uma propriedade; so se publica ponto com raio de 1 km ou mais.
+PRECISAO_MINIMA_METROS = 1000
+
+
+def localizacao_publica(conn: Connection, anuncio_id) -> dict:
+    """Localizacao aproximada de um anuncio visivel (US-033).
+
+    Mostra so municipio, UF, regiao e, se existir, um ponto com raio de incerteza. O endereco de
+    retirada nunca sai daqui: a consulta nem le a coluna que aponta para ele.
+    """
+    linha = conn.execute(
+        f"""SELECT a.id, l.municipio_publico, l.uf_publica, l.regiao_publica,
+                   l.latitude_publica, l.longitude_publica, l.precisao_publica_metros
+            FROM safradireta.anuncio a
+            LEFT JOIN safradireta.localizacao_anuncio l ON l.anuncio_id = a.id
+            WHERE a.id = %s AND {_VISIVEL}""",
+        (anuncio_id,),
+    ).fetchone()
+    if linha is None:
+        raise nao_encontrado("Anúncio não encontrado.")
+
+    coordenadas = None
+    if (
+        linha["latitude_publica"] is not None
+        and linha["precisao_publica_metros"] is not None
+        and linha["precisao_publica_metros"] >= PRECISAO_MINIMA_METROS
+    ):
+        coordenadas = {
+            "latitude": float(linha["latitude_publica"]),
+            "longitude": float(linha["longitude_publica"]),
+            "precisaoMetros": linha["precisao_publica_metros"],
+        }
+    return {
+        "anuncioId": str(linha["id"]),
+        "cidade": linha["municipio_publico"],
+        "uf": linha["uf_publica"],
+        "regiaoAproximada": linha["regiao_publica"],
+        "aproximada": True,
+        "coordenadas": coordenadas,
+    }

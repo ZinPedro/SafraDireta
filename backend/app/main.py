@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.database import create_pool, get_pool
 from app.errors import registrar_handlers
 
-from app.routers import admin, anuncios, auth, catalogo, categorias, conversas, documentos, favoritos, termos, vendedores
+from app.routers import admin, anuncios, auth, catalogo, categorias, conversas, documentos, favoritos, notificacoes, termos, vendedores
 
 
 @asynccontextmanager
@@ -51,6 +51,7 @@ app.include_router(documentos.router)
 app.include_router(favoritos.router)
 app.include_router(catalogo.router)
 app.include_router(conversas.router)
+app.include_router(notificacoes.router)
 app.include_router(auth.perfil_router)
 
 

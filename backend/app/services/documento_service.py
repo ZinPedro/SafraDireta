@@ -5,7 +5,8 @@ from pathlib import Path
 from psycopg import Connection
 
 from app.errors import conflito, invalido, nao_encontrado, proibido
-from app.services import midia_service
+from app.services import midia_service, notificacao_service
+from app.services.conversa_service import _NOME
 
 MAX_TAMANHO = 10 * 1024 * 1024
 _CAMPOS_SOLICITACAO = """id, anuncio_id, comprador_id, mensagem, status,
@@ -101,6 +102,19 @@ def listar(conn: Connection, anuncio_id, conta_id) -> dict:
     return {"documentos": documentos, "solicitacao": solicitacao}
 
 
+def _titulo(conn: Connection, anuncio_id) -> str:
+    return conn.execute("SELECT titulo FROM safradireta.anuncio WHERE id = %s", (anuncio_id,)).fetchone()["titulo"]
+
+
+def _nome_da_conta(conn: Connection, conta_id) -> str:
+    return conn.execute(
+        f"""SELECT {_NOME.format(p='')} AS nome FROM safradireta.conta c
+            LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
+            LEFT JOIN safradireta.empresa e ON e.conta_id = c.id WHERE c.id = %s""",
+        (conta_id,),
+    ).fetchone()["nome"]
+
+
 def solicitar(conn: Connection, anuncio_id, conta_id, mensagem: str) -> dict:
     with conn.transaction():
         anuncio = _anuncio(conn, anuncio_id, bloquear=True)
@@ -120,11 +134,20 @@ def solicitar(conn: Connection, anuncio_id, conta_id, mensagem: str) -> dict:
         ).fetchone()
         if existente:
             return existente
-        return conn.execute(
+        nova = conn.execute(
             f"""INSERT INTO safradireta.solicitacao_documento (anuncio_id, comprador_id, mensagem)
                 VALUES (%s, %s, %s) RETURNING {_CAMPOS_SOLICITACAO}""",
             (anuncio_id, conta_id, mensagem),
         ).fetchone()
+        # Pendencia do vendedor, na mesma transacao da solicitacao.
+        notificacao_service.notificar(
+            conn, anuncio["vendedor_id"], "DOCUMENT_REQUEST",
+            "Nova solicitação de documentos",
+            f'{_nome_da_conta(conn, conta_id)} solicitou acesso aos documentos de "{_titulo(conn, anuncio_id)}".',
+            f"/anuncios/{anuncio_id}#heading-documentacao",
+            f"solicitacao:{nova['id']}",
+        )
+        return nova
 
 
 def decidir(conn: Connection, solicitacao_id, conta_id, status: str, motivo: str | None) -> dict:
@@ -152,13 +175,26 @@ def decidir(conn: Connection, solicitacao_id, conta_id, status: str, motivo: str
         origem = "APROVADO" if status == "REVOGADO" else "PENDENTE"
         if solicitacao["status"] != origem:
             raise conflito("A solicitação já foi processada.")
-        return conn.execute(
+        atualizada = conn.execute(
             f"""UPDATE safradireta.solicitacao_documento
                 SET status = %s, respondido_em = now(), respondido_por = %s,
                     atualizado_em = now(), motivo_recusa = %s
                 WHERE id = %s RETURNING {_CAMPOS_SOLICITACAO}""",
             (status, conta_id, motivo if status == "RECUSADO" else None, solicitacao_id),
         ).fetchone()
+        if status in ("APROVADO", "RECUSADO"):
+            titulo = _titulo(conn, linha["anuncio_id"])
+            aprovado = status == "APROVADO"
+            notificacao_service.notificar(
+                conn, solicitacao["comprador_id"],
+                "DOCUMENT_APPROVED" if aprovado else "DOCUMENT_REJECTED",
+                "Acesso aos documentos liberado" if aprovado else "Solicitação de documentos recusada",
+                f'O produtor liberou os documentos de "{titulo}".' if aprovado
+                else f'O produtor recusou o acesso aos documentos de "{titulo}".',
+                f"/anuncios/{linha['anuncio_id']}#heading-documentacao",
+                f"solicitacao:{solicitacao_id}:{status}",
+            )
+        return atualizada
 
 
 def arquivo_autorizado(conn: Connection, documento_id, conta_id) -> dict:

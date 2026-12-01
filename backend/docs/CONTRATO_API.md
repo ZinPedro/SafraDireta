@@ -374,6 +374,24 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 
 `GET /api/conversas/{id}/anexos/{arquivoId}/link` (login, só participantes) devolve `{url, expiraEm, validadeSegundos: 300}`. A `url` (`/api/anexos/{token}`) abre sem Authorization, serve para `<img src>` ou nova aba, expira em 5 minutos e é assinada: link expirado, adulterado ou de arquivo removido responde sempre 404. Peça um link novo quando for abrir o anexo. Em produção defina `ANEXO_SECRET` no ambiente.
 
+### Notificações e pendências (US-031)   [IMPLEMENTADO]
+
+Todas exigem login e só enxergam a própria conta. Notificação de outra conta dá 404.
+
+* `GET /api/notificacoes?filtro=TODAS|NAO_LIDAS|NEGOCIACOES|LOTES_DOCUMENTOS&pagina=1&tamanho=20` (tamanho 1 a 50). Mais recentes primeiro. `NEGOCIACOES` = mensagens; `LOTES_DOCUMENTOS` = documentos e favoritos. Resposta: `{itens, pagina, tamanho, total, naoLidas}`, onde `naoLidas` é o total geral da conta, não depende do filtro.
+* Item: `{id, tipo, titulo, mensagem, linkDestino, lida, lidaEm, criadoEm}`. Tipos: `CHAT_MESSAGE`, `DOCUMENT_REQUEST`, `DOCUMENT_APPROVED`, `DOCUMENT_REJECTED`, `FAVORITE_CLOSED`, `FAVORITE_PAUSED`.
+* `GET /api/notificacoes/nao-lidas` devolve `{naoLidas}` (selo do sino, leve para polling).
+* `POST /api/notificacoes/{id}/lida` marca uma (200 com a notificação e `naoLidas`). Repetir não muda a data da primeira leitura.
+* `POST /api/notificacoes/lidas` marca todas: `{marcadas, naoLidas: 0}`.
+* `linkDestino` é sempre rota interna do app (pode ter `?consulta` e `#âncora`) e serve só para navegar: abrir o link não dá acesso ao recurso. Ler a notificação não marca mensagens do chat como lidas.
+
+Quando o servidor cria notificações (na mesma transação do evento, sem repetir):
+
+* Nova mensagem no chat: avisa o outro participante, link `/negociacoes/{conversaId}`.
+* Solicitação de documentos: avisa o vendedor (`DOCUMENT_REQUEST`, link `/anuncios/{id}#heading-documentacao`).
+* Vendedor aprova ou recusa: avisa o comprador (`DOCUMENT_APPROVED` ou `DOCUMENT_REJECTED`).
+* Anúncio pausado, vendido ou cancelado: avisa quem favoritou (`FAVORITE_PAUSED` ou `FAVORITE_CLOSED`, link `/favoritos`), exceto o dono. Reativar não avisa.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -385,6 +403,7 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 * Sprint 4: US-028 (`POST /api/anuncios/{id}/conversas`, `GET /api/anuncios/{id}/conversa`, `GET /api/conversas`, `GET /api/conversas/{id}`).
 * Sprint 4: US-029 (`POST /api/conversas/{id}/mensagens`, `GET /api/conversas/{id}/mensagens`, `POST /api/conversas/{id}/lidas`, primeira mensagem opcional em `POST /api/anuncios/{id}/conversas`).
 * Sprint 4: US-030 (`POST /api/conversas/{id}/mensagens/anexos`, `GET /api/conversas/{id}/anexos/{arquivoId}/link`, `GET /api/anexos/{token}`).
+* Sprint 4: US-031 (`GET /api/notificacoes`, `GET /api/notificacoes/nao-lidas`, `POST /api/notificacoes/{id}/lida`, `POST /api/notificacoes/lidas`; avisos criados por chat, documentos e favoritos).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

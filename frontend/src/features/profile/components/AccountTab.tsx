@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Avatar } from "../../../components/Avatar";
 import { Icon } from "../../../components/Icon";
+import { VERIFIED_PRODUCER_TOOLTIP, VerifiedBadge } from "../../../components/VerifiedBadge";
 import { routes } from "../../../data/site";
 import { useAuth } from "../../../context/authContext";
 import { validateFile } from "../../seller-upgrade/sellerUpgrade";
@@ -13,6 +14,7 @@ import type { ProfileUpdateResult, UpdateUserProfile, UserProfileData } from "..
 import { AvatarCropperModal } from "./AvatarCropperModal";
 import {
   obterEmpresaPorIdOuCnpj,
+  obterSeloVerificadoProdutor,
   obterStatusDocumentosEmpresa,
   obterStatusGovernancaProdutor,
   obterStatusDocumentosProdutor,
@@ -37,6 +39,15 @@ export function AccountTab({ profile, onSave, onSaved }: {
   const isPj = profile.account.tipo === "PJ";
   const vendedorEstado = session?.vendedorEstado ?? null;
   const isSeller = Boolean(profile.seller?.isHabilitado || vendedorEstado === "HABILITADO" || vendedorEstado === "SUSPENSO");
+  const [hasVerifiedBadge, setHasVerifiedBadge] = useState(() =>
+    obterSeloVerificadoProdutor(profile.account.id)
+  );
+
+  useEffect(() => {
+    const sync = () => setHasVerifiedBadge(obterSeloVerificadoProdutor(profile.account.id));
+    window.addEventListener("safra:verified-badge-updated", sync);
+    return () => window.removeEventListener("safra:verified-badge-updated", sync);
+  }, [profile.account.id]);
 
   // Sincronização do registro corporativo da empresa no Backoffice
   const resolveEmpresa = (): CorporateVerificationRecord | null => {
@@ -563,6 +574,56 @@ export function AccountTab({ profile, onSave, onSaved }: {
               </p>
             </div>
           </div>
+
+          {vendedorEstado === "HABILITADO" && (
+            hasVerifiedBadge ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.75rem",
+                  flexWrap: "wrap",
+                  padding: "0.85rem 1rem",
+                  marginBottom: "1rem",
+                  borderRadius: "10px",
+                  background: "#f0fdf4",
+                  border: "1px solid #bbf7d0",
+                }}
+              >
+                <VerifiedBadge variant="full" verified />
+                <span style={{ fontSize: "0.875rem", color: "#166534" }}>
+                  {VERIFIED_PRODUCER_TOOLTIP}
+                </span>
+              </div>
+            ) : (
+              <div
+                role="note"
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "0.75rem",
+                  padding: "0.9rem 1.05rem",
+                  marginBottom: "1rem",
+                  borderRadius: "10px",
+                  background: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  color: "#334155",
+                  fontSize: "0.875rem",
+                  lineHeight: 1.5,
+                }}
+              >
+                <Icon name="shield" />
+                <div>
+                  <strong style={{ color: "#1e293b", display: "block", marginBottom: "0.15rem" }}>
+                    Como obter o selo de Vendedor Verificado
+                  </strong>
+                  <span>
+                    Você já está habilitado para anunciar lotes. Para solicitar a auditoria do SafraDireta e conquistar o selo de <strong>Vendedor Verificado</strong>, envie ou atualize o seu <strong>CAR ou Inscrição Estadual de Produtor Rural</strong> no cartão <em>Comprovante de Propriedade Rural / CAR</em> abaixo.
+                  </span>
+                </div>
+              </div>
+            )
+          )}
 
           <div className="profile-dossier-grid">
             {docsList.map((doc) => {

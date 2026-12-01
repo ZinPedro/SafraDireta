@@ -7202,10 +7202,396 @@
   height: 1.25rem;
 }
 
+/* ==========================================================================
+   US-037: Denunciar Anúncio (Botão Discreto + Modal de Denúncia)
+   ========================================================================== */
+.ad-report-footer-wrap {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border, #e2e8f0);
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+}
 
+.ad-report-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: #fff5f5;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 0.6rem 1.15rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #b91c1c;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(185, 28, 28, 0.06);
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
 
+.ad-report-trigger-btn:hover {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #f87171;
+  box-shadow: 0 2px 6px rgba(185, 28, 28, 0.14);
+  transform: translateY(-1px);
+}
 
+.ad-report-trigger-btn .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
 
+.ad-report-status-box {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
 
+.ad-report-status-box .icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: #1e5631;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
 
+.ad-report-support-note {
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.45;
+  padding: 0.35rem 0.5rem;
+}
 
+.ad-report-support-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #1e5631;
+  font-weight: 600;
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ad-report-support-link:hover {
+  color: #14532d;
+}
+
+.ad-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  backdrop-filter: blur(2px);
+}
+
+.ad-report-modal {
+  width: min(600px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+}
+
+.ad-report-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.15rem 1.35rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #fafcf9;
+}
+
+.ad-report-modal__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ad-report-modal__icon {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #dc2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ad-report-modal__icon .icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.ad-report-modal__title-wrap h2 {
+  margin: 0;
+  font-family: var(--font-family-heading, "Fraunces", Georgia, serif);
+  font-size: 1.25rem;
+  color: var(--color-earth-900, #2c1a0e);
+}
+
+.ad-report-modal__subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  color: #64748b;
+}
+
+.ad-report-modal__close {
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ad-report-modal__close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ad-report-modal__form {
+  padding: 1.25rem 1.35rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ad-report-modal__fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ad-report-modal__fieldset legend {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 0.65rem;
+}
+
+.ad-report-modal__options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ad-report-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ad-report-option:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.ad-report-option--selected {
+  border-color: #1e5631;
+  background: #f2f8f1;
+}
+
+.ad-report-option input[type="radio"] {
+  margin-top: 0.2rem;
+  accent-color: #1e5631;
+}
+
+.ad-report-option__content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ad-report-option__content strong {
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+
+.ad-report-option__content span {
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.ad-report-modal__desc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ad-report-modal__desc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  color: #1e293b;
+}
+
+.ad-report-modal__counter {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.ad-report-modal__textarea {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.ad-report-modal__textarea:focus {
+  outline: none;
+  border-color: #1e5631;
+  box-shadow: 0 0 0 3px rgba(30, 86, 49, 0.12);
+}
+
+.ad-report-modal__privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.8rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.ad-report-modal__privacy .icon {
+  width: 1rem;
+  height: 1rem;
+  color: #1e5631;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.ad-report-modal__error {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.84rem;
+}
+
+.ad-report-modal__error .icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.ad-report-modal__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}
+
+.ad-report-modal__success {
+  padding: 2rem 1.5rem 1.75rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.ad-report-modal__success-icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  background: #eaf3e9;
+  color: #1e5631;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ad-report-modal__success-icon .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.ad-report-modal__success h3 {
+  margin: 0;
+  font-family: var(--font-family-heading, "Fraunces", Georgia, serif);
+  font-size: 1.25rem;
+  color: var(--color-earth-900, #2c1a0e);
+}
+
+.ad-report-modal__success p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #475569;
+  line-height: 1.5;
+  max-width: 420px;
+}
+
+.ad-report-modal__protocol {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: #f2f8f1;
+  border: 1px solid #bbf7d0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.ad-report-modal__protocol span {
+  font-size: 0.78rem;
+  color: #166534;
+}
+
+.ad-report-modal__protocol strong {
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  color: #14532d;
+}

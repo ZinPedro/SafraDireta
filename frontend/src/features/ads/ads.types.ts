@@ -78,6 +78,7 @@ export interface AnimalLotAd {
   vendedorId: string;
   vendedorNome: string;
   vendedorAvatar?: string;
+  hasVerifiedBadge?: boolean;
   farmName: string;
   titulo: string;
   descricao?: string;
@@ -149,6 +150,7 @@ export interface GrainLotAd {
   vendedorId: string;
   vendedorNome: string;
   vendedorAvatar?: string;
+  hasVerifiedBadge?: boolean;
   farmName: string;
   titulo: string;
   descricao?: string;

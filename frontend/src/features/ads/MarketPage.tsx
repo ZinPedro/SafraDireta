@@ -4,6 +4,7 @@ import { useAuth } from "../../context/authContext";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { GRAIN_PACKAGING_LABELS, obterFotoCapa, obterTagsAnuncio } from "./ads.types";
 import type { GrainCrop, MarketplaceAd } from "./ads.types";
 import { correspondeBuscaAnuncio, listarAnunciosMercado } from "./adsStorage";
@@ -1446,7 +1447,13 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
 
                   <div className="market-card__body">
                     <h2 className="market-card__title">{anuncio.titulo}</h2>
-                    <p className="market-card__farm">{anuncio.farmName}</p>
+                    <p className="market-card__farm">
+                      {anuncio.farmName}
+                      <VerifiedBadge
+                        variant="compact"
+                        verified={Boolean(anuncio.hasVerifiedBadge)}
+                      />
+                    </p>
 
                     <div
                       className="market-card__location"

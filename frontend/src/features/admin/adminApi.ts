@@ -188,3 +188,162 @@ export async function suspenderContaApi(
     };
   }
 }
+
+export interface ProdutorListaItemApi {
+  id: string;
+  tipoDocumento: "CPF" | "CNPJ";
+  nome: string;
+  farmName?: string | null;
+  documento?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
+  dataEntrada?: string;
+  estado: "HABILITADO" | "SUSPENSO" | "BANIDO";
+  revisadoPeloAdmin: boolean;
+}
+
+export interface ListaProdutoresAdminApiResponse {
+  itens: ProdutorListaItemApi[];
+  pagina: number;
+  tamanho: number;
+  total: number;
+}
+
+export interface FichaProdutorAdminApi {
+  id: string;
+  tipoDocumento: "CPF" | "CNPJ";
+  isPJ: boolean;
+  nome: string;
+  documento?: string | null;
+  email?: string | null;
+  telefone?: string | null;
+  avatarUrl?: string | null;
+  dataEntrada: string;
+  estado: "HABILITADO" | "SUSPENSO" | "BANIDO";
+  motivoPunicao?: string | null;
+  suspensoAte?: string | null;
+  banidoEm?: string | null;
+  revisadoPeloAdmin: boolean;
+  auditadoEm?: string | null;
+  auditadoPor?: string | null;
+  observacoesAuditoria?: string | null;
+  farmName?: string | null;
+  bio?: string | null;
+  endereco?: {
+    cep?: string | null;
+    logradouro?: string | null;
+    numero?: string | null;
+    complemento?: string | null;
+    bairro?: string | null;
+    cidade?: string | null;
+    uf?: string | null;
+  } | null;
+  hasOwnTransport: boolean;
+  seloVerificado: boolean;
+  categories: string[];
+  totalAnuncios: number;
+  anunciosAtivos: number;
+  anunciosPausados: number;
+  anunciosBloqueados: number;
+  representante?: {
+    nome?: string | null;
+    cpf?: string | null;
+    vinculo?: string | null;
+  } | null;
+  documentos: Array<{
+    id: string;
+    tipo: string;
+    status: string;
+    motivoRecusa?: string | null;
+    enviadoEm?: string | null;
+    atualizadoEm?: string | null;
+    novaVersao?: boolean;
+  }>;
+  historicoPunicoes: Array<{
+    id: string;
+    tipo: string;
+    motivo: string;
+    prazoDias?: number | null;
+    suspensoAte?: string | null;
+    data: string;
+    autor?: string | null;
+  }>;
+}
+
+export async function listarProdutoresAdminApi(
+  token: string,
+  params?: { busca?: string; estado?: string; revisado?: boolean; pagina?: number; tamanho?: number }
+): Promise<{ ok: true; data: ListaProdutoresAdminApiResponse } | { ok: false; erro: string }> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.busca) qs.set("busca", params.busca);
+    if (params?.estado) qs.set("estado", params.estado);
+    if (params?.revisado !== undefined) qs.set("revisado", String(params.revisado));
+    if (params?.pagina) qs.set("pagina", String(params.pagina));
+    qs.set("tamanho", String(params?.tamanho ?? 50));
+
+    const res = await fetch(`/api/admin/produtores?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao listar produtores.") };
+    }
+    return { ok: true, data: body as ListaProdutoresAdminApiResponse };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export async function obterFichaProdutorAdminApi(
+  contaId: string,
+  token: string
+): Promise<{ ok: true; data: FichaProdutorAdminApi } | { ok: false; erro: string }> {
+  try {
+    const res = await fetch(`/api/admin/produtores/${contaId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao carregar ficha do produtor.") };
+    }
+    return { ok: true, data: body as FichaProdutorAdminApi };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export async function auditarProdutorAdminApi(
+  contaId: string,
+  payload: { revisado: boolean; observacoes?: string },
+  token: string
+): Promise<
+  | { ok: true; data: { revisadoPeloAdmin: boolean; auditadoEm: string; auditadoPor: string; observacoesAuditoria?: string | null } }
+  | { ok: false; erro: string }
+> {
+  try {
+    const res = await fetch(`/api/admin/produtores/${contaId}/auditoria`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao registrar auditoria.") };
+    }
+    return {
+      ok: true,
+      data: body as {
+        revisadoPeloAdmin: boolean;
+        auditadoEm: string;
+        auditadoPor: string;
+        observacoesAuditoria?: string | null;
+      },
+    };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}

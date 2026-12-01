@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import farmImage from "../../assets/images/farm-landscape.jpeg";
@@ -19,23 +20,29 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
   const [isLoading, setIsLoading] = useState(true);
   const [filtroBusca, setFiltroBusca] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState<string>("TODAS");
+  const [apenasVerificados, setApenasVerificados] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    listarTodosProdutoresPublicos()
-      .then((itens) => {
-        if (isMounted) {
-          setProdutores(itens);
-          setIsLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.error("Erro ao carregar produtores:", err);
-        if (isMounted) setIsLoading(false);
-      });
+    const carregar = () => {
+      listarTodosProdutoresPublicos()
+        .then((itens) => {
+          if (isMounted) {
+            setProdutores(itens);
+            setIsLoading(false);
+          }
+        })
+        .catch((err) => {
+          console.error("Erro ao carregar produtores:", err);
+          if (isMounted) setIsLoading(false);
+        });
+    };
 
+    carregar();
+    window.addEventListener("safra:verified-badge-updated", carregar);
     return () => {
       isMounted = false;
+      window.removeEventListener("safra:verified-badge-updated", carregar);
     };
   }, []);
 
@@ -48,10 +55,14 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
     return Array.from(set);
   }, [produtores]);
 
-  // Filtra produtores por texto (fazenda, nome, cidade, estado) e especialidade
+  // Filtra produtores por texto (fazenda, nome, cidade, estado), especialidade e selo verificado
   const produtoresFiltrados = useMemo(() => {
     const termo = filtroBusca.trim().toLowerCase();
     return produtores.filter((p) => {
+      if (apenasVerificados && !p.hasVerifiedBadge) {
+        return false;
+      }
+
       // Filtro de especialidade
       if (filtroCategoria !== "TODAS") {
         const temCategoria = p.categories.some(
@@ -77,7 +88,7 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
 
       return campos.includes(termo);
     });
-  }, [produtores, filtroBusca, filtroCategoria]);
+  }, [produtores, filtroBusca, filtroCategoria, apenasVerificados]);
 
   return (
     <div className="producers-directory-page">
@@ -135,32 +146,41 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
             )}
           </div>
 
-          {/* Chips de Categoria / Especialidade */}
-          {todasCategorias.length > 0 && (
-            <div className="producers-category-chips" role="tablist" aria-label="Filtrar por especialidade">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filtroCategoria === "TODAS"}
-                className={`producers-chip ${filtroCategoria === "TODAS" ? "producers-chip--active" : ""}`}
-                onClick={() => setFiltroCategoria("TODAS")}
-              >
-                Todas as Especialidades
-              </button>
-              {todasCategorias.map((cat) => (
+          {/* Chips de Categoria / Especialidade + Filtro Rápido Apenas Verificados (US-036) */}
+          <div className="producers-category-chips" role="group" aria-label="Filtros de produtores">
+            <button
+              type="button"
+              aria-pressed={apenasVerificados}
+              className={`producers-chip ${apenasVerificados ? "producers-chip--active" : ""}`}
+              onClick={() => setApenasVerificados((prev) => !prev)}
+            >
+              <Icon name="shield" /> Apenas Verificados
+            </button>
+
+            {todasCategorias.length > 0 && (
+              <>
                 <button
-                  key={cat}
                   type="button"
-                  role="tab"
-                  aria-selected={filtroCategoria === cat}
-                  className={`producers-chip ${filtroCategoria === cat ? "producers-chip--active" : ""}`}
-                  onClick={() => setFiltroCategoria(cat)}
+                  aria-pressed={filtroCategoria === "TODAS"}
+                  className={`producers-chip ${filtroCategoria === "TODAS" ? "producers-chip--active" : ""}`}
+                  onClick={() => setFiltroCategoria("TODAS")}
                 >
-                  {cat}
+                  Todas as Especialidades
                 </button>
-              ))}
-            </div>
-          )}
+                {todasCategorias.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    aria-pressed={filtroCategoria === cat}
+                    className={`producers-chip ${filtroCategoria === cat ? "producers-chip--active" : ""}`}
+                    onClick={() => setFiltroCategoria(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Conteúdo Principal / Grid de Produtores */}
@@ -176,17 +196,18 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
             </div>
             <h2>Nenhum produtor rural encontrado</h2>
             <p>
-              {filtroBusca || filtroCategoria !== "TODAS"
+              {filtroBusca || filtroCategoria !== "TODAS" || apenasVerificados
                 ? "Nenhum produtor corresponde aos filtros selecionados. Tente buscar por outros termos ou limpar os filtros."
                 : "Ainda não há produtores cadastrados no diretório."}
             </p>
-            {(filtroBusca || filtroCategoria !== "TODAS") && (
+            {(filtroBusca || filtroCategoria !== "TODAS" || apenasVerificados) && (
               <button
                 type="button"
                 className="button button--outline"
                 onClick={() => {
                   setFiltroBusca("");
                   setFiltroCategoria("TODAS");
+                  setApenasVerificados(false);
                 }}
               >
                 Limpar Filtros
@@ -217,11 +238,12 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
                     loading="lazy"
                   />
                   <div className="producer-directory-card__banner-overlay" />
-                  {produtor.seloVerificado && (
-                    <span className="producer-directory-card__badge" title="Produtor auditado e verificado">
-                      <Icon name="check" /> Verificado
-                    </span>
-                  )}
+                  <VerifiedBadge
+                    variant="full"
+                    verified={Boolean(produtor.hasVerifiedBadge)}
+                    showUnverifiedLabel
+                    className="producer-directory-card__badge"
+                  />
                 </div>
 
                 {/* Corpo do Card */}

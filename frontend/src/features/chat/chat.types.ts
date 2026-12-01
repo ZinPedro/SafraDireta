@@ -1,11 +1,13 @@
 import type { MarketplaceAd } from "../ads/ads.types";
 
 export interface ChatAttachment {
+  id?: string;
   nome: string;
   tipoMime: string;
   tamanhoBytes: number;
   url: string;
   tipo: "IMAGEM" | "DOCUMENTO_PDF";
+  rawFile?: File;
 }
 
 export interface ChatMessage {
@@ -31,6 +33,7 @@ export interface ChatRoom {
   anuncioCidade: string;
   anuncioUf: string;
   anuncioCategoria: "ANIMAL" | "GRAOS";
+  anuncioEstadoComercial?: string;
   vendedorId: string;
   vendedorNome: string;
   vendedorFarmName?: string;
@@ -42,6 +45,7 @@ export interface ChatRoom {
   atualizadoEm: string;
   ultimaMensagem?: string;
   ultimaMensagemEm?: string;
+  naoLidas?: number;
   mensagens: ChatMessage[];
 }
 

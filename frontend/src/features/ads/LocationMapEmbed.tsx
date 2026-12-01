@@ -5,6 +5,11 @@ export interface LocationMapEmbedProps {
   cidade: string;
   uf: string;
   regiaoAproximada?: string;
+  coordenadas?: {
+    latitude: number;
+    longitude: number;
+    precisaoMetros: number;
+  } | null;
   altura?: number | string;
 }
 
@@ -12,12 +17,16 @@ export function LocationMapEmbed({
   cidade,
   uf,
   regiaoAproximada,
+  coordenadas,
   altura = 280,
 }: LocationMapEmbedProps) {
   const [iframeError, setIframeError] = useState(false);
 
-  const query = encodeURIComponent(`${cidade.trim()}, ${uf.trim()}, Brasil`);
-  const mapSrc = `https://maps.google.com/maps?q=${query}&t=&z=10&ie=UTF8&iwloc=&output=embed`;
+  const query = coordenadas
+    ? encodeURIComponent(`${coordenadas.latitude},${coordenadas.longitude}`)
+    : encodeURIComponent(`${cidade.trim()}, ${uf.trim()}, Brasil`);
+  const zoom = coordenadas ? 11 : 10;
+  const mapSrc = `https://maps.google.com/maps?q=${query}&t=&z=${zoom}&ie=UTF8&iwloc=&output=embed`;
   const externalMapsUrl = `https://www.google.com/maps/search/?api=1&query=${query}`;
 
   const alturaCss = typeof altura === "number" ? `${altura}px` : altura;
@@ -59,6 +68,14 @@ export function LocationMapEmbed({
           {regiaoAproximada && (
             <span className="ad-location-embed__region-badge" title="Polo / Região agrícola">
               {regiaoAproximada}
+            </span>
+          )}
+          {coordenadas && coordenadas.precisaoMetros >= 1000 && (
+            <span
+              className="ad-location-embed__region-badge"
+              title="Raio de imprecisão publicado para preservar privacidade da propriedade"
+            >
+              Raio ~{(coordenadas.precisaoMetros / 1000).toFixed(1).replace(/\.0$/, "")} km
             </span>
           )}
         </div>

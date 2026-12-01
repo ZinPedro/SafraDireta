@@ -9,9 +9,11 @@ import {
   getNotificationIcon,
   getNotificationToneClass,
   listarNotificacoes,
-  marcarComoLida,
-  marcarTodasComoLidas,
+  marcarComoLidaAsync,
+  marcarTodasComoLidasAsync,
+  obterNaoLidasBackend,
   obterTotalNaoLidas,
+  sincronizarNotificacoesComBackend,
 } from "./notificationsStorage";
 import type { AppNotification } from "./notification.types";
 import "./notifications.css";
@@ -50,7 +52,9 @@ export function NotificationsPopover({
   const popoverId = useId();
 
   useEffect(() => {
-    const sync = () => {
+    const token = session?.token;
+    let mounted = true;
+    const syncLocal = () => {
       if (userId) {
         setNotifications(listarNotificacoes(userId).slice(0, 6));
         setUnreadCount(obterTotalNaoLidas(userId));
@@ -59,9 +63,48 @@ export function NotificationsPopover({
         setUnreadCount(0);
       }
     };
-    window.addEventListener("safra:notification-updated", sync);
-    return () => window.removeEventListener("safra:notification-updated", sync);
-  }, [userId]);
+
+    const syncRemote = () => {
+      if (!userId || !token) return;
+      void sincronizarNotificacoesComBackend(userId, token, "TODAS").then((res) => {
+        if (!mounted || !res) return;
+        setNotifications(res.itens.slice(0, 6));
+        setUnreadCount(res.naoLidas);
+      });
+    };
+
+    syncRemote();
+    const intervalId =
+      userId && token && !token.startsWith("admin-")
+        ? window.setInterval(() => {
+            void obterNaoLidasBackend(userId, token).then((total) => {
+              if (mounted && total !== null) {
+                setUnreadCount(total);
+              }
+            });
+          }, 15_000)
+        : undefined;
+
+    window.addEventListener("safra:notification-updated", syncLocal);
+    return () => {
+      mounted = false;
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      window.removeEventListener("safra:notification-updated", syncLocal);
+    };
+  }, [userId, session?.token]);
+
+  useEffect(() => {
+    if (!open || !userId || !session?.token) return;
+    let mounted = true;
+    void sincronizarNotificacoesComBackend(userId, session.token, "TODAS").then((res) => {
+      if (!mounted || !res) return;
+      setNotifications(res.itens.slice(0, 6));
+      setUnreadCount(res.naoLidas);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [open, userId, session?.token]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,7 +133,7 @@ export function NotificationsPopover({
 
   function handleSelectNotification(notif: AppNotification) {
     if (userId) {
-      marcarComoLida(notif.id, userId);
+      void marcarComoLidaAsync(notif.id, userId, session?.token);
     }
     setOpen(false);
     onNavigate?.();
@@ -99,7 +142,7 @@ export function NotificationsPopover({
 
   function handleMarkAllRead() {
     if (!userId) return;
-    marcarTodasComoLidas(userId);
+    void marcarTodasComoLidasAsync(userId, session?.token);
   }
 
   const isNotificationsPage = location.pathname.startsWith(routes.notifications);

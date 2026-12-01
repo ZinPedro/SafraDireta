@@ -1,14 +1,27 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import farmImage from "../../../assets/images/farm-landscape.jpeg";
 import { Avatar } from "../../../components/Avatar";
 import { Icon } from "../../../components/Icon";
+import { VERIFIED_PRODUCER_TOOLTIP, VerifiedBadge } from "../../../components/VerifiedBadge";
 import { useAuth } from "../../../context/authContext";
 import { routes } from "../../../data/site";
+import { obterSeloVerificadoProdutor } from "../../admin/adminStorage";
 import { formatPhone, phoneDigits, sellerCategories } from "../profile";
 import type { UserProfileData } from "../profile";
 
 export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
   const { session } = useAuth();
+  const [hasVerifiedBadge, setHasVerifiedBadge] = useState(() =>
+    obterSeloVerificadoProdutor(profile.account.id)
+  );
+
+  useEffect(() => {
+    const sync = () => setHasVerifiedBadge(obterSeloVerificadoProdutor(profile.account.id));
+    window.addEventListener("safra:verified-badge-updated", sync);
+    return () => window.removeEventListener("safra:verified-badge-updated", sync);
+  }, [profile.account.id]);
+
   const seller = profile.seller;
   if (!seller) return null;
   const labels = sellerCategories.filter((c) => seller.categories.includes(c.value));
@@ -27,8 +40,13 @@ export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
           <div className="profile-preview__head">
             <Avatar url={session?.avatarUrl} name={profile.account.nome} size={72} className="profile-preview__avatar" />
             <div>
-              <span className="profile-preview__badge"><Icon name="leaf" /> Produtor Habilitado</span>
+              <VerifiedBadge variant="full" verified={hasVerifiedBadge} showUnverifiedLabel />
               <h2>{seller.farmName || "Nome da propriedade"}</h2>
+              {hasVerifiedBadge && (
+                <p style={{ margin: "0.2rem 0 0.4rem", fontSize: "0.8rem", color: "#166534" }}>
+                  {VERIFIED_PRODUCER_TOOLTIP}
+                </p>
+              )}
               <div className="profile-preview__meta">
                 <p className="profile-preview__location"><Icon name="location" /> {seller.city && seller.state ? `${seller.city} — ${seller.state}` : "Localização não informada"}</p>
                 {formattedPhone && (

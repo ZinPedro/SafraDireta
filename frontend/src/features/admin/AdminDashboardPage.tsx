@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../../components/Icon";
+import { VerifiedBadge } from "../../components/VerifiedBadge";
 import { useAuth } from "../../context/authContext";
 import { clearSession } from "../../context/session";
 import { routes } from "../../data/site";
@@ -9,17 +10,27 @@ import type { MarketplaceAd } from "../ads/ads.types";
 import { obterDocumentosPJDoIndexedDB } from "../corporate-registration/corporateDocsStorage";
 import { obterDocumentosProdutorDoIndexedDB } from "../seller-upgrade/producerDocsStorage";
 import {
+  agruparDenunciasPorAnuncio,
+  colocarDenunciasEmAnalise,
+  listarDenunciasStorage,
+  obterLabelCategoriaDenuncia,
+} from "../ads/adReportsStorage";
+import type { AdReport, ReportGroupFilter } from "../ads/adReportsStorage";
+import {
   ADMIN_DEMO_EMAIL,
   ADMIN_DEMO_PASS,
   ADMIN_DEMO_PIN,
   type CorporateVerificationRecord,
   type CorporateVerificationState,
   type ProducerDocMetadata,
+  type ProducerFullProfileData,
   type ProducerGovernanceRecord,
   type SuspensionDurationDays,
+  alterarSeloVerificadoEmpresaAdmin,
+  alterarSeloVerificadoProdutorAdmin,
   aprovarEmpresaAdmin,
+  auditarProdutorAdminAsync,
   autenticarAdmin,
-  atualizarAuditoriaProdutorAdmin,
   banirProdutorAdmin,
   bloquearAnuncioDefinitivo,
   homologarDocumentoIndividualAdmin,
@@ -30,10 +41,14 @@ import {
   listarEmpresasAdmin,
   listarEmpresasAdminAsync,
   listarProdutoresAdmin,
+  listarProdutoresAdminAsync,
   listarTodosAnunciosAdmin,
   listarTodosAnunciosAdminAsync,
+  moderarAnuncioDenunciadoAdmin,
   obterEmpresaPorIdOuCnpj,
   obterFichaCompletaProdutor,
+  obterFichaProdutorAdminAsync,
+  obterSeloVerificadoProdutor,
   obterStatusDocumentosEmpresa,
   obterStatusDocumentosProdutor,
   pausarAnuncioModeracao,
@@ -42,12 +57,11 @@ import {
   recusarDocumentoProdutorAdmin,
   recusarEmpresaAdmin,
   rejeitarContestacaoAdmin,
-  salvarObservacoesAuditoriaAdmin,
   suspenderProdutorAdmin,
 } from "./adminStorage";
 import "./admin.css";
 
-type AdminTab = "EMPRESAS" | "ANUNCIOS" | "PRODUTORES";
+type AdminTab = "EMPRESAS" | "ANUNCIOS" | "PRODUTORES" | "DENUNCIAS";
 type ProducerFilter =
   | "TODOS"
   | "PENDENTE_AUDITORIA"
@@ -120,7 +134,14 @@ export function AdminDashboardPage() {
   const [produtores, setProdutores] = useState<ProducerGovernanceRecord[]>(() =>
     listarProdutoresAdmin()
   );
+  const [reports, setReports] = useState<AdReport[]>(() => listarDenunciasStorage());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncReports = () => setReports(listarDenunciasStorage());
+    window.addEventListener("safra:ad-reports-updated", syncReports);
+    return () => window.removeEventListener("safra:ad-reports-updated", syncReports);
+  }, []);
 
   // Carrega e hidrata mídias reais do IndexedDB (fotos de capa e anexos dos lotes) e empresas do backend
   useEffect(() => {
@@ -135,6 +156,11 @@ export function AdminDashboardPage() {
         setEmpresas(lista);
       }
     });
+    listarProdutoresAdminAsync().then((lista) => {
+      if (ativo && lista && lista.length > 0) {
+        setProdutores(lista);
+      }
+    });
     return () => {
       ativo = false;
     };
@@ -146,6 +172,10 @@ export function AdminDashboardPage() {
   const [adSearch, setAdSearch] = useState("");
   const [producerFilter, setProducerFilter] = useState<ProducerFilter>("TODOS");
   const [producerTypeFilter, setProducerTypeFilter] = useState<ProducerTypeFilter>("TODOS");
+  const [reportFilter, setReportFilter] = useState<ReportGroupFilter>("ABERTAS");
+  const [inspectReportAdId, setInspectReportAdId] = useState<string | null>(null);
+  const [reportModerationReason, setReportModerationReason] = useState("");
+  const [reportModerationError, setReportModerationError] = useState<string | null>(null);
 
   // Modais de Ação
   const [rejectCompanyTarget, setRejectCompanyTarget] =
@@ -155,8 +185,28 @@ export function AdminDashboardPage() {
   // Modal de Ficha Cadastral e Auditoria (Aba 3)
   const [inspectProducerTarget, setInspectProducerTarget] =
     useState<ProducerGovernanceRecord | null>(null);
+  const [remoteProducerFicha, setRemoteProducerFicha] =
+    useState<ProducerFullProfileData | null>(null);
   const [auditNotesDraft, setAuditNotesDraft] = useState("");
   const [isSavingNotes, setIsSavingNotes] = useState(false);
+
+  const inspectProducerId = inspectProducerTarget?.id;
+  useEffect(() => {
+    if (!inspectProducerId) return;
+    let isMounted = true;
+    obterFichaProdutorAdminAsync(inspectProducerId).then((fichaRemota) => {
+      if (!isMounted || !fichaRemota) return;
+      setRemoteProducerFicha(fichaRemota);
+      if (fichaRemota.observacoesAuditoria !== undefined) {
+        setAuditNotesDraft((prev) =>
+          prev === "" ? fichaRemota.observacoesAuditoria || "" : prev
+        );
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [inspectProducerId]);
 
   // Dossiê Documental Unificado com Abas para Produtores PF (Aba 3)
   const [pfDossierModal, setPfDossierModal] = useState<{
@@ -320,6 +370,8 @@ export function AdminDashboardPage() {
     setAnuncios(listarTodosAnunciosAdmin());
     listarTodosAnunciosAdminAsync().then(setAnuncios);
     setProdutores(listarProdutoresAdmin());
+    listarProdutoresAdminAsync().then(setProdutores);
+    setReports(listarDenunciasStorage());
   };
 
   // ---------------------------------------------------------------------------
@@ -375,6 +427,9 @@ export function AdminDashboardPage() {
       (p) => p.estado === "SUSPENSO" || p.estado === "BANIDO"
     ).length;
     const contestacoesAbertas = produtores.filter((p) => p.contestacaoPendente).length;
+    const denunciasAbertas = reports.filter(
+      (r) => r.status === "PENDENTE" || r.status === "EM_ANALISE"
+    ).length;
     return {
       pjPendentes,
       pjReanaliseDocs,
@@ -383,8 +438,66 @@ export function AdminDashboardPage() {
       lotesModerados,
       produtoresRestritos,
       contestacoesAbertas,
+      denunciasAbertas,
     };
-  }, [empresas, anuncios, produtores]);
+  }, [empresas, anuncios, produtores, reports]);
+
+  const groupedReports = useMemo(() => {
+    return agruparDenunciasPorAnuncio(reportFilter, reports);
+  }, [reportFilter, reports]);
+
+  const allGroupedReports = useMemo(() => {
+    return agruparDenunciasPorAnuncio("TODAS", reports);
+  }, [reports]);
+
+  const inspectedReportGroup = useMemo(() => {
+    if (!inspectReportAdId) return null;
+    return allGroupedReports.find((g) => g.anuncioId === inspectReportAdId) || null;
+  }, [inspectReportAdId, allGroupedReports]);
+
+  const handleColocarDenunciasEmAnalise = (anuncioId: string) => {
+    const atualizadas = colocarDenunciasEmAnalise(
+      anuncioId,
+      session?.conta?.nome || "Auditor de Governança SafraDireta"
+    );
+    setReports(atualizadas);
+    showToast("Protocolos em aberto marcados como EM ANÁLISE.");
+  };
+
+  const handleDeliberarDenuncia = (
+    decisao: "PROCEDENTE" | "IMPROCEDENTE",
+    acaoAnuncio?: "PAUSAR" | "BLOQUEAR"
+  ) => {
+    if (!inspectReportAdId) return;
+    setReportModerationError(null);
+    try {
+      const res = moderarAnuncioDenunciadoAdmin({
+        anuncioId: inspectReportAdId,
+        decisao,
+        acaoAnuncio,
+        motivo: reportModerationReason,
+        operador: session?.conta?.nome || "Auditor de Governança SafraDireta",
+      });
+      setAnuncios(res.anuncios);
+      setReports(listarDenunciasStorage());
+      setReportModerationReason("");
+      setInspectReportAdId(null);
+
+      if (decisao === "PROCEDENTE") {
+        showToast(
+          acaoAnuncio === "BLOQUEAR"
+            ? "Denúncia julgada PROCEDENTE. Anúncio bloqueado definitivamente e notificações enviadas."
+            : "Denúncia julgada PROCEDENTE. Anúncio pausado para correção e notificações enviadas."
+        );
+      } else {
+        showToast("Denúncia arquivada como IMPROCEDENTE. Anúncio mantido ativo no Mercado.");
+      }
+    } catch (err) {
+      setReportModerationError(
+        err instanceof Error ? err.message : "Erro ao processar deliberação."
+      );
+    }
+  };
 
   const empresasFiltradas = useMemo(() => {
     if (companyFilter === "TODAS") return empresas;
@@ -686,33 +799,108 @@ export function AdminDashboardPage() {
     setAppealAdminReply("");
   };
 
-  const handleToggleAuditoria = (produtorId: string, revisadoAtual: boolean) => {
+  const handleToggleAuditoria = async (produtorId: string, revisadoAtual: boolean) => {
     const novoStatus = !revisadoAtual;
-    const novaLista = atualizarAuditoriaProdutorAdmin(produtorId, novoStatus, auditNotesDraft);
+    const { lista: novaLista, syncedBackend, erro } = await auditarProdutorAdminAsync(
+      produtorId,
+      novoStatus,
+      auditNotesDraft
+    );
     setProdutores(novaLista);
+    const prodAtualizado = novaLista.find((p) => p.id === produtorId);
+    if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
+      setInspectProducerTarget(prodAtualizado);
+    }
+    setRemoteProducerFicha((prev) =>
+      prev && prev.id === produtorId && prodAtualizado
+        ? {
+            ...prev,
+            revisadoPeloAdmin: Boolean(prodAtualizado.revisadoPeloAdmin),
+            auditadoEm: prodAtualizado.auditadoEm,
+            auditadoPor: prodAtualizado.auditadoPor,
+            observacoesAuditoria: prodAtualizado.observacoesAuditoria,
+          }
+        : prev
+    );
+    if (erro) {
+      showToast(`Auditoria salva localmente, mas falhou no banco: ${erro}`);
+      return;
+    }
+    showToast(
+      novoStatus
+        ? syncedBackend
+          ? "Produtor marcado como REVISADO e registrado na auditoria do servidor."
+          : "Produtor marcado como REVISADO pelo Admin com sucesso."
+        : "Checagem de auditoria do produtor desmarcada (voltando para PENDENTE)."
+    );
+  };
+
+  const handleToggleSeloProdutor = (produtorId: string, seloAtual?: boolean) => {
+    const conceder = !seloAtual;
+    const novaLista = alterarSeloVerificadoProdutorAdmin(produtorId, conceder);
+    setProdutores(novaLista);
+    setEmpresas(listarEmpresasAdmin());
     const prodAtualizado = novaLista.find((p) => p.id === produtorId);
     if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
       setInspectProducerTarget(prodAtualizado);
     }
     showToast(
-      novoStatus
-        ? "Produtor marcado como REVISADO pelo Admin com sucesso."
-        : "Checagem de auditoria do produtor desmarcada (voltando para PENDENTE)."
+      conceder
+        ? "Selo Vendedor Verificado concedido! O produtor foi notificado."
+        : "Selo Vendedor Verificado revogado com registro em auditoria."
     );
   };
 
-  const handleSalvarNotasAuditoria = (produtorId: string) => {
+  const handleToggleSeloEmpresa = (empresaId: string, seloAtual?: boolean) => {
+    const conceder = !seloAtual;
+    const novaListaEmp = alterarSeloVerificadoEmpresaAdmin(empresaId, conceder);
+    setEmpresas(novaListaEmp);
+    setProdutores(listarProdutoresAdmin());
+    showToast(
+      conceder
+        ? "Selo Vendedor Verificado concedido à empresa! Notificação enviada."
+        : "Selo Vendedor Verificado revogado da empresa."
+    );
+  };
+
+  const handleSalvarNotasAuditoria = async (produtorId: string) => {
     setIsSavingNotes(true);
-    const novaLista = salvarObservacoesAuditoriaAdmin(produtorId, auditNotesDraft);
+    const revisadoAtual = Boolean(
+      (remoteProducerFicha?.id === produtorId
+        ? remoteProducerFicha.revisadoPeloAdmin
+        : inspectProducerTarget?.revisadoPeloAdmin) ?? false
+    );
+    const { lista: novaLista, syncedBackend, erro } = await auditarProdutorAdminAsync(
+      produtorId,
+      revisadoAtual,
+      auditNotesDraft
+    );
     setProdutores(novaLista);
     const prodAtualizado = novaLista.find((p) => p.id === produtorId);
     if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
       setInspectProducerTarget(prodAtualizado);
     }
-    setTimeout(() => {
-      setIsSavingNotes(false);
-      showToast("Notas de auditoria interna salvas com sucesso.");
-    }, 250);
+    setRemoteProducerFicha((prev) =>
+      prev && prev.id === produtorId && prodAtualizado
+        ? {
+            ...prev,
+            revisadoPeloAdmin: Boolean(prodAtualizado.revisadoPeloAdmin),
+            auditadoEm: prodAtualizado.auditadoEm,
+            auditadoPor: prodAtualizado.auditadoPor,
+            observacoesAuditoria: prodAtualizado.observacoesAuditoria,
+          }
+        : prev
+    );
+    setIsSavingNotes(false);
+    if (erro) {
+      showToast(`Notas salvas localmente, mas falhou no banco: ${erro}`);
+      return;
+    }
+    showToast(
+      syncedBackend
+        ? "Notas de auditoria interna salvas no servidor."
+        : "Notas de auditoria interna salvas com sucesso."
+    );
   };
 
   const handleHomologarDocumentoProdutor = (
@@ -950,6 +1138,20 @@ export function AdminDashboardPage() {
             <strong className="admin-kpi-card__value">{kpis.contestacoesAbertas}</strong>
             <span className="admin-kpi-card__hint">Contestações abertas para julgamento</span>
           </article>
+
+          <article
+            className={`admin-kpi-card ${
+              kpis.denunciasAbertas > 0 ? "admin-kpi-card--alert" : ""
+            }`}
+            onClick={() => {
+              setActiveTab("DENUNCIAS");
+              setReportFilter("ABERTAS");
+            }}
+          >
+            <span className="admin-kpi-card__label">Denúncias em Aberto</span>
+            <strong className="admin-kpi-card__value">{kpis.denunciasAbertas}</strong>
+            <span className="admin-kpi-card__hint">Protocolos aguardando triagem</span>
+          </article>
         </section>
 
         {/* Barra de Abas Principais */}
@@ -985,6 +1187,19 @@ export function AdminDashboardPage() {
             {kpis.contestacoesAbertas > 0 && (
               <span className="admin-tabs__badge admin-tabs__badge--warning">
                 {kpis.contestacoesAbertas} recurso(s)
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`admin-tabs__btn ${activeTab === "DENUNCIAS" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("DENUNCIAS")}
+          >
+            <span>🚩 4. Denúncias</span>
+            {kpis.denunciasAbertas > 0 && (
+              <span className="admin-tabs__badge admin-tabs__badge--warning">
+                {kpis.denunciasAbertas}
               </span>
             )}
           </button>
@@ -1246,6 +1461,20 @@ export function AdminDashboardPage() {
                             onClick={() => handleApproveCompany(emp)}
                           >
                             ✅ Aprovar Empresa
+                          </button>
+                        )}
+                        {emp.estado === "APROVADA" && (
+                          <button
+                            type="button"
+                            className={`button button--small ${
+                              emp.hasVerifiedBadge ? "button--outline" : "button--secondary"
+                            }`}
+                            onClick={() => handleToggleSeloEmpresa(emp.id, emp.hasVerifiedBadge)}
+                            title="Decisão independente da aprovação cadastral da empresa"
+                          >
+                            {emp.hasVerifiedBadge
+                              ? "↩ Revogar Selo Verificado"
+                              : "🏅 Conceder Selo Verificado"}
                           </button>
                         )}
                         {emp.estado !== "REJEITADA" && (
@@ -1606,6 +1835,11 @@ export function AdminDashboardPage() {
                                 🔍 Pendente
                               </span>
                             )}
+                            <VerifiedBadge
+                              variant="full"
+                              verified={Boolean(prod.hasVerifiedBadge)}
+                              showUnverifiedLabel
+                            />
                           </div>
                           <span>{prod.farmName}</span>
                           <small>{prod.email}</small>
@@ -1735,6 +1969,145 @@ export function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
+          </section>
+        )}
+
+        {/* ================================================================= */}
+        {/* ABA 4: MODERAÇÃO DE ANÚNCIOS DENUNCIADOS (US-038)                 */}
+        {/* ================================================================= */}
+        {activeTab === "DENUNCIAS" && (
+          <section className="admin-panel-section" aria-label="Moderação de Denúncias">
+            <div className="admin-panel-header">
+              <div>
+                <h2>Moderação de Anúncios Denunciados</h2>
+                <p>
+                  Fila priorizada por quantidade de denúncias abertas e antiguidade do atingimento (desempate por ordem de chegada).
+                </p>
+              </div>
+              <div className="admin-filters" role="group" aria-label="Filtrar denúncias">
+                {(
+                  [
+                    { id: "ABERTAS", label: "Abertas", count: allGroupedReports.filter((g) => g.totalAbertas > 0).length },
+                    { id: "PROCEDENTES", label: "Procedentes", count: allGroupedReports.filter((g) => g.totalProcedentes > 0).length },
+                    { id: "IMPROCEDENTES", label: "Improcedentes", count: allGroupedReports.filter((g) => g.totalImprocedentes > 0).length },
+                    { id: "TODAS", label: "Todas", count: allGroupedReports.length },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`admin-filter-pill ${reportFilter === f.id ? "is-active" : ""}`}
+                    onClick={() => setReportFilter(f.id)}
+                  >
+                    {f.label} ({f.count})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {groupedReports.length === 0 ? (
+              <div className="admin-empty-box">
+                <Icon name="shield" />
+                <h3>Nenhuma denúncia nesta visualização</h3>
+                <p>
+                  {reportFilter === "ABERTAS"
+                    ? "Não há anúncios com denúncias pendentes ou em análise no momento."
+                    : "Nenhum registro encontrado para o filtro selecionado."}
+                </p>
+              </div>
+            ) : (
+              <div className="admin-reports-list">
+                {groupedReports.map((group) => {
+                  const adAtual = anuncios.find((a) => a.id === group.anuncioId);
+                  const statusAnuncio = adAtual?.status || "ATIVO";
+                  const vendedorVerificado = obterSeloVerificadoProdutor(group.vendedorId);
+
+                  return (
+                    <article key={group.anuncioId} className="admin-report-card">
+                      <div className="admin-report-card__top">
+                        <div>
+                          <div className="admin-report-card__badges">
+                            {group.totalAbertas > 0 ? (
+                              <span className="admin-status-pill admin-status-pill--pending">
+                                🚩 {group.totalAbertas}{" "}
+                                {group.totalAbertas === 1 ? "denúncia aberta" : "denúncias abertas"}
+                              </span>
+                            ) : (
+                              <span className="admin-status-pill admin-status-pill--approved">
+                                ✓ Fila encerrada
+                              </span>
+                            )}
+                            {group.totalEmAnalise > 0 && (
+                              <span className="admin-tag">
+                                🔍 {group.totalEmAnalise} em análise
+                              </span>
+                            )}
+                            {group.totalProcedentes > 0 && (
+                              <span className="admin-status-pill admin-status-pill--rejected">
+                                {group.totalProcedentes} procedente(s)
+                              </span>
+                            )}
+                            {group.totalImprocedentes > 0 && (
+                              <span className="admin-tag">
+                                {group.totalImprocedentes} improcedente(s)
+                              </span>
+                            )}
+                            <span className="admin-tag">Lote: {statusAnuncio}</span>
+                          </div>
+                          <h3 className="admin-report-card__title">{group.anuncioTitulo}</h3>
+                          <p className="admin-report-card__meta">
+                            Fazenda: <strong>{group.farmName}</strong> · Vendedor:{" "}
+                            <strong>{group.vendedorNome}</strong>
+                            {vendedorVerificado && " · 🏅 Vendedor Verificado"}
+                          </p>
+                        </div>
+
+                        <div className="admin-report-card__actions">
+                          <Link
+                            to={`/anuncios/${group.anuncioId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="button button--outline button--small"
+                          >
+                            Ver Anúncio ↗
+                          </Link>
+                          <button
+                            type="button"
+                            className="button button--primary button--small"
+                            onClick={() => {
+                              setInspectReportAdId(group.anuncioId);
+                              setReportModerationReason("");
+                              setReportModerationError(null);
+                            }}
+                          >
+                            Inspecionar e Deliberar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="admin-report-card__categories">
+                        {group.categoriasUnicas.map((cat) => (
+                          <span key={cat} className="admin-tag">
+                            {obterLabelCategoriaDenuncia(cat)}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="admin-report-card__footer">
+                        <span>
+                          {group.ultimaDenunciaAbertaEm
+                            ? `Última denúncia aberta em ${formatDateTimeBR(group.ultimaDenunciaAbertaEm)}`
+                            : `Última atividade em ${formatDateTimeBR(group.ultimaAtividadeEm)}`}
+                        </span>
+                        <span>
+                          Total de protocolos no lote: <strong>{group.denuncias.length}</strong>
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
       </main>
@@ -2810,7 +3183,10 @@ export function AdminDashboardPage() {
       {/* MODAL 8: FICHA CADASTRAL E AUDITORIA INTERNA DE PRODUTOR / VENDEDOR */}
       {/* =================================================================== */}
       {inspectProducerTarget && (() => {
-        const ficha = obterFichaCompletaProdutor(inspectProducerTarget.id);
+        const ficha =
+          (remoteProducerFicha?.id === inspectProducerTarget.id
+            ? remoteProducerFicha
+            : null) || obterFichaCompletaProdutor(inspectProducerTarget.id);
         if (!ficha) return null;
 
         const initials =
@@ -2879,6 +3255,11 @@ export function AdminDashboardPage() {
                   >
                     {ficha.revisadoPeloAdmin ? "👁️ Revisado pelo Admin" : "🔍 Pendente de Checagem"}
                   </span>
+                  <VerifiedBadge
+                    variant="full"
+                    verified={ficha.hasVerifiedBadge}
+                    showUnverifiedLabel
+                  />
                   <button
                     type="button"
                     className="icon-button"
@@ -3275,6 +3656,46 @@ export function AdminDashboardPage() {
                     {ficha.revisadoPeloAdmin
                       ? "↩ Desmarcar Checagem (Voltar para Pendente)"
                       : "👁️ Marcar como Checado / Conforme"}
+                  </button>
+                </div>
+
+                {/* US-036: Selo de Vendedor Verificado (Decisão Independente da Habilitação) */}
+                <div
+                  style={{
+                    marginTop: "1rem",
+                    paddingTop: "1rem",
+                    borderTop: "1px dashed rgba(30, 86, 49, 0.25)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "1rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <strong style={{ display: "block", fontSize: "0.92rem", color: "#14532d" }}>
+                      🏅 Selo de Vendedor Verificado (Decisão Independente)
+                    </strong>
+                    <small style={{ color: "#475569", display: "block", marginTop: "0.2rem" }}>
+                      {ficha.hasVerifiedBadge
+                        ? `Concedido${
+                            ficha.seloVerificadoEm
+                              ? ` em ${formatDateTimeBR(ficha.seloVerificadoEm)}`
+                              : ""
+                          }${ficha.seloVerificadoPor ? ` por ${ficha.seloVerificadoPor}` : ""}.`
+                        : "Produtor habilitado sem selo verificado. Conceda somente após auditar CAR, Inscrição Estadual ou documentação empresarial."}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className={`button button--small ${
+                      ficha.hasVerifiedBadge ? "button--outline admin-btn-danger" : "button--primary"
+                    }`}
+                    onClick={() => handleToggleSeloProdutor(ficha.id, ficha.hasVerifiedBadge)}
+                  >
+                    {ficha.hasVerifiedBadge
+                      ? "↩ Revogar Selo Verificado"
+                      : "🏅 Conceder Selo Verificado"}
                   </button>
                 </div>
               </div>
@@ -3764,6 +4185,217 @@ export function AdminDashboardPage() {
           </form>
         </div>
       )}
+
+      {/* =================================================================== */}
+      {/* MODAL 9: INSPEÇÃO E DELIBERAÇÃO DE ANÚNCIO DENUNCIADO (US-038)      */}
+      {/* =================================================================== */}
+      {inspectedReportGroup && (() => {
+        const adAtual = anuncios.find((a) => a.id === inspectedReportGroup.anuncioId);
+        const vendedorProd = produtores.find((p) => p.id === inspectedReportGroup.vendedorId);
+        const vendedorVerificado = obterSeloVerificadoProdutor(inspectedReportGroup.vendedorId);
+
+        return (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Inspeção e Deliberação de Denúncias"
+            onClick={() => setInspectReportAdId(null)}
+          >
+            <div
+              className="modal-card modal-card--wide admin-report-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="admin-profile-modal-header">
+                <div>
+                  <span className="admin-tag">Protocolos de Denúncia · US-038</span>
+                  <h3 style={{ margin: "0.35rem 0 0.2rem" }}>
+                    {inspectedReportGroup.anuncioTitulo}
+                  </h3>
+                  <p style={{ margin: 0, fontSize: "0.86rem", color: "#64748b" }}>
+                    Fazenda: <strong>{inspectedReportGroup.farmName}</strong> · Vendedor:{" "}
+                    <strong>{inspectedReportGroup.vendedorNome}</strong> · Status do Lote:{" "}
+                    <strong>{adAtual?.status || "ATIVO"}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setInspectReportAdId(null)}
+                  aria-label="Fechar inspeção de denúncias"
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+
+              {/* Atalhos Rápidos de Governança sobre o Anúncio e Produtor */}
+              <div className="admin-report-modal__shortcuts">
+                <Link
+                  to={`/anuncios/${inspectedReportGroup.anuncioId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="button button--outline button--small"
+                >
+                  Abrir Anúncio em Nova Aba ↗
+                </Link>
+                {vendedorProd && (
+                  <button
+                    type="button"
+                    className="button button--outline button--small"
+                    onClick={() => {
+                      setInspectReportAdId(null);
+                      setInspectProducerTarget(vendedorProd);
+                      setAuditNotesDraft(vendedorProd.observacoesAuditoria || "");
+                    }}
+                  >
+                    👤 Ficha do Produtor (Suspender / Auditar)
+                  </button>
+                )}
+                {vendedorVerificado && (
+                  <button
+                    type="button"
+                    className="button button--outline button--small admin-btn-danger"
+                    onClick={() =>
+                      handleToggleSeloProdutor(inspectedReportGroup.vendedorId, true)
+                    }
+                  >
+                    ↩ Revogar Selo Verificado
+                  </button>
+                )}
+                {inspectedReportGroup.totalPendentes > 0 && (
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={() =>
+                      handleColocarDenunciasEmAnalise(inspectedReportGroup.anuncioId)
+                    }
+                  >
+                    🔍 Colocar em Análise ({inspectedReportGroup.totalPendentes})
+                  </button>
+                )}
+              </div>
+
+              {/* Lista de Protocolos */}
+              <div className="admin-report-protocols">
+                <h4>
+                  Protocolos Registrados ({inspectedReportGroup.denuncias.length})
+                </h4>
+                <div className="admin-report-protocols__list">
+                  {inspectedReportGroup.denuncias.map((rep) => (
+                    <article key={rep.id} className="admin-report-protocol-item">
+                      <div className="admin-report-protocol-item__top">
+                        <div className="admin-report-protocol-item__meta">
+                          <strong>{rep.protocolo}</strong>
+                          <span className="admin-tag">
+                            {obterLabelCategoriaDenuncia(rep.categoria)}
+                          </span>
+                          <span
+                            className={`admin-status-pill ${
+                              rep.status === "PROCEDENTE"
+                                ? "admin-status-pill--rejected"
+                                : rep.status === "IMPROCEDENTE"
+                                ? "admin-status-pill--approved"
+                                : "admin-status-pill--pending"
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                        </div>
+                        <small>{formatDateTimeBR(rep.criadoEm)}</small>
+                      </div>
+                      <p className="admin-report-protocol-item__reporter">
+                        Denunciante: <strong>{rep.denuncianteNome}</strong>
+                      </p>
+                      <p className="admin-report-protocol-item__desc">
+                        {rep.descricao ? rep.descricao : <em>Sem detalhamento textual adicional.</em>}
+                      </p>
+                      {rep.decisaoModeracao && (
+                        <div className="admin-report-protocol-item__decision">
+                          <strong>Parecer da Moderação:</strong> {rep.decisaoModeracao}
+                          {rep.analisadoPor && (
+                            <span>
+                              {" "}
+                              ({rep.analisadoPor} · {formatDateTimeBR(rep.analisadoEm)})
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </div>
+
+              {/* Painel de Deliberação (apenas se houver denúncias abertas) */}
+              {inspectedReportGroup.totalAbertas > 0 ? (
+                <div className="admin-report-deliberation">
+                  <h4>⚖️ Deliberação do Moderador ({inspectedReportGroup.totalAbertas} em aberto)</h4>
+                  <div className="field">
+                    <label htmlFor="report-moderation-reason">
+                      <strong>Justificativa / Motivo Formal da Moderação (obrigatório):</strong>
+                    </label>
+                    <textarea
+                      id="report-moderation-reason"
+                      rows={3}
+                      value={reportModerationReason}
+                      onChange={(e) => {
+                        setReportModerationReason(e.target.value);
+                        if (reportModerationError) setReportModerationError(null);
+                      }}
+                      placeholder="Descreva a justificativa técnica ou motivo formal da decisão (mín. 5 caracteres)..."
+                    />
+                  </div>
+
+                  {reportModerationError && (
+                    <p className="admin-report-deliberation__error" role="alert">
+                      {reportModerationError}
+                    </p>
+                  )}
+
+                  <div className="admin-report-deliberation__actions">
+                    <button
+                      type="button"
+                      className="button button--outline button--small"
+                      onClick={() => handleDeliberarDenuncia("IMPROCEDENTE")}
+                    >
+                      ✓ Arquivar como Improcedente (Manter Ativo)
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => handleDeliberarDenuncia("PROCEDENTE", "PAUSAR")}
+                    >
+                      ⏸ Procedente → Pausar Lote para Correção
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--primary button--small admin-btn-danger-solid"
+                      onClick={() => handleDeliberarDenuncia("PROCEDENTE", "BLOQUEAR")}
+                    >
+                      🚫 Procedente → Bloquear Definitivamente
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="admin-report-deliberation admin-report-deliberation--closed">
+                  <p>
+                    Todos os protocolos deste lote já foram deliberados e encerrados.
+                  </p>
+                </div>
+              )}
+
+              <div className="modal-card__actions" style={{ marginTop: "1rem" }}>
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => setInspectReportAdId(null)}
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

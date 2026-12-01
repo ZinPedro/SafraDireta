@@ -46,3 +46,129 @@
   .login-dialog__content { padding: var(--space-3) var(--space-5) var(--space-6); }
   .login-dialog__content h2 { font-size: 1.75rem; }
 }
+
+/* US-007 — Recuperação de Senha */
+.login-dialog__recovery-sent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.login-recovery-neutral {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  background: #f2f8f1;
+  border: 1px solid #bbf7d0;
+  color: #14532d;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.login-recovery-neutral svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+
+.login-recovery-neutral p {
+  margin: 0;
+}
+
+.login-recovery-demo {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed rgba(44, 26, 14, 0.25);
+  background: #fdfbf7;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.login-recovery-demo__title {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--color-earth-900, #2c1a0e);
+}
+
+.login-recovery-demo__desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.login-recovery-demo__btn {
+  align-self: flex-start;
+}
+
+.reset-password-page {
+  padding: clamp(2.5rem, 6vw, 4.5rem) 0;
+  min-height: 65vh;
+  display: flex;
+  align-items: center;
+}
+
+.reset-password-container {
+  display: flex;
+  justify-content: center;
+}
+
+.reset-password-card {
+  width: 100%;
+  max-width: 500px;
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
+  box-shadow: var(--shadow-dialog);
+}
+
+.reset-password-card h1 {
+  font-size: 1.85rem;
+  margin: var(--space-2) 0 var(--space-5);
+}
+
+.reset-password-state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.reset-password-error-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: var(--font-size-sm);
+}
+
+.reset-password-error-box svg {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+}
+
+.reset-password-error-box strong {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.reset-password-error-box p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.reset-password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+

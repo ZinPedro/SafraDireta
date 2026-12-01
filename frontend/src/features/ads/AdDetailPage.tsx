@@ -53,6 +53,13 @@ import {
   verificarIsFavorito,
 } from "./favoritesStorage";
 import { LocationMapEmbed } from "./LocationMapEmbed";
+import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "./locationAgro";
+import {
+  calcularFreteSafraLog,
+  obterCotacaoFreteSalva,
+  salvarCotacaoFrete,
+} from "./freightCalculator";
+import type { FreightModality, FreightQuote } from "./freightCalculator";
 import "./ads.css";
 
 interface AdDetailPageProps {
@@ -86,6 +93,93 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
   const [sellerRequests, setSellerRequests] = useState<AdDocumentAccessRequest[]>([]);
   const [isProcessingRequest, setIsProcessingRequest] = useState(false);
   const [docFeedbackToast, setDocFeedbackToast] = useState<string | null>(null);
+
+  // Estados do Simulador de Frete SafraLog / FOB (US-041)
+  const [prevFreightAdId, setPrevFreightAdId] = useState(id ?? "");
+  const initialSavedQuote = id ? obterCotacaoFreteSalva(id) : null;
+  const [freightModality, setFreightModality] = useState<FreightModality>(
+    initialSavedQuote?.modalidade ?? "SAFRALOG"
+  );
+  const [freightDestUf, setFreightDestUf] = useState(
+    initialSavedQuote?.destinoUf ?? ""
+  );
+  const [freightDestCity, setFreightDestCity] = useState(
+    initialSavedQuote?.destinoCidade ?? ""
+  );
+
+  if ((id ?? "") !== prevFreightAdId) {
+    setPrevFreightAdId(id ?? "");
+    const saved = id ? obterCotacaoFreteSalva(id) : null;
+    setFreightModality(saved?.modalidade ?? "SAFRALOG");
+    setFreightDestUf(saved?.destinoUf ?? "");
+    setFreightDestCity(saved?.destinoCidade ?? "");
+  }
+
+  const { cidade: perfilFreightCidade, uf: perfilFreightUf } = (() => {
+    if (!session?.conta?.id) return { cidade: "", uf: "" };
+    try {
+      const raw = localStorage.getItem(`safradireta_mock_profile:${session.conta.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const cidade = (
+          parsed?.seller?.city ||
+          parsed?.address?.cidade ||
+          parsed?.city ||
+          ""
+        ) as string;
+        const uf = (
+          parsed?.seller?.state ||
+          parsed?.address?.uf ||
+          parsed?.state ||
+          ""
+        ) as string;
+        return { cidade: cidade.trim(), uf: uf.trim().toUpperCase() };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { cidade: "", uf: "" };
+  })();
+
+  const freightQuote: FreightQuote | null =
+    anuncio &&
+    freightModality === "SAFRALOG" &&
+    freightDestUf &&
+    freightDestCity.trim()
+      ? calcularFreteSafraLog(anuncio, freightDestCity, freightDestUf)
+      : null;
+
+  const freightCityInvalid = Boolean(
+    freightModality === "SAFRALOG" &&
+      freightDestUf &&
+      freightDestCity.trim() &&
+      !freightQuote
+  );
+
+  useEffect(() => {
+    if (!anuncio?.id) return;
+    if (freightModality === "FOB") {
+      salvarCotacaoFrete(anuncio.id, {
+        anuncioId: anuncio.id,
+        modalidade: "FOB",
+        destinoCidade: freightDestCity.trim(),
+        destinoUf: freightDestUf,
+        valorTotalFrete: 0,
+        quote: null,
+        atualizadoEm: new Date().toISOString(),
+      });
+    } else if (freightQuote) {
+      salvarCotacaoFrete(anuncio.id, {
+        anuncioId: anuncio.id,
+        modalidade: "SAFRALOG",
+        destinoCidade: freightQuote.destinoCidade,
+        destinoUf: freightQuote.destinoUf,
+        valorTotalFrete: freightQuote.valorTotalFrete,
+        quote: freightQuote,
+        atualizadoEm: new Date().toISOString(),
+      });
+    }
+  }, [anuncio?.id, freightModality, freightDestUf, freightDestCity, freightQuote]);
 
   // Estado de Favoritos (US-025)
   const [isFavorito, setIsFavorito] = useState(() =>
@@ -1023,19 +1117,6 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                 <div className="ad-location-logistic-tips">
                   <div className="ad-location-logistic-item">
                     <div className="ad-location-logistic-icon" aria-hidden="true">
-                      <Icon name="check" />
-                    </div>
-                    <div>
-                      <strong>Cálculo e Estimativa de Frete:</strong>
-                      <p>
-                        A rota é centrada no polo logístico de {anuncio.cidade} - {anuncio.uf}
-                        {anuncio.regiaoAproximada ? ` (${anuncio.regiaoAproximada})` : ""}.
-                        Utilize a referência do município para consultar transportadoras rurais, fretes de retorno ou planejamento de frotas.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="ad-location-logistic-item">
-                    <div className="ad-location-logistic-icon" aria-hidden="true">
                       <Icon name="lock" />
                     </div>
                     <div>
@@ -1045,6 +1126,263 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                       </p>
                     </div>
                   </div>
+                </div>
+
+                {/* Destaque Transporte Próprio do Produtor (US-041) */}
+                {(producerProfile?.transport === "own" || producerProfile?.hasOwnTransport) && (
+                  <div className="ad-own-transport-card" role="region" aria-label="Transporte próprio do produtor">
+                    <div className="ad-own-transport-card__info">
+                      <span className="ad-own-transport-card__badge">
+                        🚛 Frota Própria Disponível
+                      </span>
+                      <strong>Este produtor possui transporte próprio</strong>
+                      <p>
+                        Você pode negociar a entrega diretamente com {producerProfile.farmName || anuncio.farmName} para combinar condições e prazo de entrega na sua propriedade.
+                      </p>
+                    </div>
+                    {!isOwner && (
+                      <button
+                        type="button"
+                        className="button button--primary ad-own-transport-card__btn"
+                        onClick={handleConversarComVendedor}
+                      >
+                        <Icon name="chat" /> Perguntar sobre frete no chat
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Simulador Interativo de Frete — SafraLog / FOB (US-041) */}
+                <div className="ad-freight-simulator" aria-labelledby="heading-simulador-frete">
+                  <div className="ad-freight-simulator__header">
+                    <div>
+                      <h3 id="heading-simulador-frete" className="ad-freight-simulator__title">
+                        Simular Frete da Compra
+                      </h3>
+                      <p className="ad-freight-simulator__subtitle">
+                        Parceria logística <strong>SafraLog Transportes Agro</strong> ou retirada própria na origem.
+                      </p>
+                    </div>
+                    <span className="ad-freight-platform-fee">
+                      Taxa SafraDireta: <strong>R$ 0,00</strong>
+                    </span>
+                  </div>
+
+                  {/* Seletor de Modalidade */}
+                  <div
+                    className="ad-freight-modality-tabs"
+                    role="radiogroup"
+                    aria-label="Modalidade de frete"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={freightModality === "SAFRALOG"}
+                      className={`ad-freight-modality-btn ${
+                        freightModality === "SAFRALOG" ? "ad-freight-modality-btn--active" : ""
+                      }`}
+                      onClick={() => setFreightModality("SAFRALOG")}
+                    >
+                      <span className="ad-freight-modality-btn__title">
+                        🚚 Entrega Terceirizada (SafraLog)
+                      </span>
+                      <span className="ad-freight-modality-btn__desc">
+                        Cotação com seguro RCTR-C incluso
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={freightModality === "FOB"}
+                      className={`ad-freight-modality-btn ${
+                        freightModality === "FOB" ? "ad-freight-modality-btn--active" : ""
+                      }`}
+                      onClick={() => setFreightModality("FOB")}
+                    >
+                      <span className="ad-freight-modality-btn__title">
+                        🏭 Retirada na Origem (FOB)
+                      </span>
+                      <span className="ad-freight-modality-btn__desc">
+                        Transporte próprio do comprador — R$ 0,00
+                      </span>
+                    </button>
+                  </div>
+
+                  {freightModality === "SAFRALOG" ? (
+                    <div className="ad-freight-body">
+                      {perfilFreightCidade && perfilFreightUf && (
+                        <div className="ad-freight-profile-shortcut">
+                          <button
+                            type="button"
+                            className="market-location-shortcut__btn"
+                            onClick={() => {
+                              setFreightDestUf(perfilFreightUf);
+                              setFreightDestCity(perfilFreightCidade);
+                            }}
+                          >
+                            <Icon name="location" />
+                            <span>
+                              Usar cidade do meu perfil ({perfilFreightCidade} - {perfilFreightUf})
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="ad-freight-inputs-grid">
+                        <div className="market-location-field">
+                          <label htmlFor="ad-freight-uf" className="market-location-field__label">
+                            UF de destino
+                          </label>
+                          <select
+                            id="ad-freight-uf"
+                            className="market-location-select"
+                            value={freightDestUf}
+                            onChange={(e) => {
+                              setFreightDestUf(e.target.value);
+                              setFreightDestCity("");
+                            }}
+                          >
+                            <option value="">Selecione a UF...</option>
+                            {UFS_BRASIL.map((estado) => (
+                              <option key={estado.sigla} value={estado.sigla}>
+                                {estado.sigla} — {estado.nome}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="market-location-field">
+                          <label htmlFor="ad-freight-city" className="market-location-field__label">
+                            Município de destino
+                          </label>
+                          <input
+                            id="ad-freight-city"
+                            type="text"
+                            list="ad-freight-cities-list"
+                            className={`market-number-input market-location-input ${
+                              freightCityInvalid ? "market-number-input--error" : ""
+                            }`}
+                            placeholder={
+                              freightDestUf
+                                ? "Digite ou selecione o município..."
+                                : "Selecione a UF primeiro"
+                            }
+                            value={freightDestCity}
+                            disabled={!freightDestUf}
+                            onChange={(e) => setFreightDestCity(e.target.value)}
+                          />
+                          <datalist id="ad-freight-cities-list">
+                            {obterTodosMunicipiosPorUf(freightDestUf).map((cidade) => (
+                              <option key={cidade} value={cidade} />
+                            ))}
+                          </datalist>
+                        </div>
+                      </div>
+
+                      {freightCityInvalid && (
+                        <p className="market-filter-error" role="alert">
+                          <Icon name="alert" />
+                          <span>
+                            Município não encontrado na base do IBGE para {freightDestUf}. Selecione uma opção da lista.
+                          </span>
+                        </p>
+                      )}
+
+                      {freightQuote ? (
+                        <div className="ad-freight-result" role="status">
+                          <div className="ad-freight-result__summary">
+                            <div>
+                              <span className="ad-freight-result__label">
+                                Valor Total do Frete SafraLog
+                              </span>
+                              <strong className="ad-freight-result__total">
+                                {freightQuote.valorTotalFrete.toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })}
+                              </strong>
+                              <span className="ad-freight-result__unit-impact">
+                                Impacto estimado:{" "}
+                                <strong>
+                                  +{" "}
+                                  {freightQuote.impactoUnitario.toLocaleString("pt-BR", {
+                                    style: "currency",
+                                    currency: "BRL",
+                                  })}
+                                  /{freightQuote.unidadeImpacto}
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="ad-freight-result__route-badge">
+                              <span>
+                                {freightQuote.origemCidade}/{freightQuote.origemUf} →{" "}
+                                {freightQuote.destinoCidade}/{freightQuote.destinoUf}
+                              </span>
+                              <strong>
+                                ~{freightQuote.distanciaRodoviariaKm.toLocaleString("pt-BR")} km rodoviários
+                              </strong>
+                            </div>
+                          </div>
+
+                          <dl className="ad-freight-result__details">
+                            <div>
+                              <dt>Veículo / Viagens</dt>
+                              <dd>
+                                {freightQuote.numeroViagens}x {freightQuote.tipoVeiculo}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Frete Operacional SafraLog</dt>
+                              <dd>
+                                {freightQuote.freteOperacional.toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Seguro de Carga (RCTR-C 0,40%)</dt>
+                              <dd>
+                                {freightQuote.seguroCarga.toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Prazo Estimado de Entrega</dt>
+                              <dd>{freightQuote.prazoEstimado}</dd>
+                            </div>
+                          </dl>
+
+                          <p className="ad-freight-result__saved-note">
+                            <Icon name="check" /> Cotação salva localmente para o fechamento da compra.
+                          </p>
+                        </div>
+                      ) : (
+                        !freightCityInvalid && (
+                          <p className="ad-freight-placeholder">
+                            Selecione a UF e o município de destino acima para calcular a cotação pela SafraLog.
+                          </p>
+                        )
+                      )}
+                    </div>
+                  ) : (
+                    <div className="ad-freight-fob-box" role="status">
+                      <div>
+                        <strong>Retirada na Origem (FOB) — Frete R$ 0,00</strong>
+                        <p>
+                          Você realizará a retirada do lote diretamente em{" "}
+                          <strong>
+                            {anuncio.cidade} - {anuncio.uf}
+                          </strong>{" "}
+                          com frota própria ou transportadora contratada por sua conta.
+                        </p>
+                      </div>
+                      <span className="ad-freight-fob-box__price">R$ 0,00</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>

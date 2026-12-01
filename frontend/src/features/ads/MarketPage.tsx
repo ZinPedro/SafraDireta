@@ -12,6 +12,13 @@ import {
   alternarFavoritoStorage,
   obterFavoritosIds,
 } from "./favoritesStorage";
+import {
+  UFS_BRASIL,
+  calcularDistanciaKm,
+  obterCoordenadasMunicipio,
+  obterTodosMunicipiosPorUf,
+} from "./locationAgro";
+import type { CoordenadaGeo } from "./locationAgro";
 import "./ads.css";
 
 export type MetricaPeso =
@@ -103,7 +110,8 @@ export type CriterioOrdenacao =
   | "recentes"
   | "menor_preco"
   | "maior_preco"
-  | "maior_peso";
+  | "maior_peso"
+  | "menor_distancia";
 
 export interface MarketPageProps {
   onOpenDialog?: OpenDevelopmentDialog;
@@ -168,12 +176,30 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
       ? Number(pesoMaxParam)
       : null;
 
+  // Localização e Distância (US-022)
+  const filtroOrigemUf = (searchParams.get("origemUf") || "").trim().toUpperCase();
+  const filtroOrigemCidade = (searchParams.get("origemCidade") || "").trim();
+  const paramRaio = searchParams.get("raio");
+  const filtroRaioKm =
+    paramRaio !== null &&
+    paramRaio !== "" &&
+    !isNaN(Number(paramRaio)) &&
+    Number(paramRaio) > 0
+      ? Number(paramRaio)
+      : null;
+
+  const coordenadasOrigem: CoordenadaGeo | null =
+    filtroOrigemUf && filtroOrigemCidade
+      ? obterCoordenadasMunicipio(filtroOrigemCidade, filtroOrigemUf)
+      : null;
+
   // Deriva parâmetro de ordenação da URL (Single Source of Truth)
   const paramOrdenacao = searchParams.get("ordenacao");
   const ordenacaoAtiva: CriterioOrdenacao =
     paramOrdenacao === "menor_preco" ||
     paramOrdenacao === "maior_preco" ||
-    paramOrdenacao === "maior_peso"
+    paramOrdenacao === "maior_peso" ||
+    (paramOrdenacao === "menor_distancia" && coordenadasOrigem !== null)
       ? paramOrdenacao
       : "recentes";
 
@@ -184,6 +210,36 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   const [draftMetricaPeso, setDraftMetricaPeso] = useState<MetricaPeso>(metricaAtiva);
   const [draftPesoMin, setDraftPesoMin] = useState("");
   const [draftPesoMax, setDraftPesoMax] = useState("");
+  const [draftOrigemUf, setDraftOrigemUf] = useState("");
+  const [draftOrigemCidade, setDraftOrigemCidade] = useState("");
+  const [draftRaioKm, setDraftRaioKm] = useState("");
+
+  // Atalho do perfil do usuário logado (cidade/UF)
+  const { cidade: perfilCidade, uf: perfilUf } = (() => {
+    if (!session?.conta?.id) return { cidade: "", uf: "" };
+    try {
+      const raw = localStorage.getItem(`safradireta_mock_profile:${session.conta.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const cidade = (
+          parsed?.seller?.city ||
+          parsed?.address?.cidade ||
+          parsed?.city ||
+          ""
+        ) as string;
+        const uf = (
+          parsed?.seller?.state ||
+          parsed?.address?.uf ||
+          parsed?.state ||
+          ""
+        ) as string;
+        return { cidade: cidade.trim(), uf: uf.trim().toUpperCase() };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { cidade: "", uf: "" };
+  })();
 
   const isSeller = session?.vendedorEstado === "HABILITADO";
 
@@ -350,6 +406,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
       setDraftMetricaPeso(metricaAtiva);
       setDraftPesoMin(filtroPesoMin !== null ? String(filtroPesoMin) : "");
       setDraftPesoMax(filtroPesoMax !== null ? String(filtroPesoMax) : "");
+      setDraftOrigemUf(filtroOrigemUf);
+      setDraftOrigemCidade(filtroOrigemCidade);
+      setDraftRaioKm(filtroRaioKm !== null ? String(filtroRaioKm) : "");
     }
     setIsFilterPanelOpen((prev) => !prev);
   };
@@ -363,6 +422,8 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     draftPesoMin.trim() !== "" && !isNaN(Number(draftPesoMin)) ? Number(draftPesoMin) : null;
   const numDraftPesoMax =
     draftPesoMax.trim() !== "" && !isNaN(Number(draftPesoMax)) ? Number(draftPesoMax) : null;
+  const numDraftRaioKm =
+    draftRaioKm.trim() !== "" && !isNaN(Number(draftRaioKm)) ? Number(draftRaioKm) : null;
 
   const precoInvalido =
     numDraftPrecoMin !== null && numDraftPrecoMax !== null && numDraftPrecoMin > numDraftPrecoMax;
@@ -375,8 +436,18 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   const pesoNegativo =
     (numDraftPesoMin !== null && numDraftPesoMin < 0) ||
     (numDraftPesoMax !== null && numDraftPesoMax < 0);
+  const raioInvalido = numDraftRaioKm !== null && numDraftRaioKm <= 0;
+  const cidadeOrigemInvalida =
+    Boolean(draftOrigemUf && draftOrigemCidade.trim()) &&
+    obterCoordenadasMunicipio(draftOrigemCidade.trim(), draftOrigemUf) === null;
 
-  const temErroValidacao = precoInvalido || pesoInvalido || precoNegativo || pesoNegativo;
+  const temErroValidacao =
+    precoInvalido ||
+    pesoInvalido ||
+    precoNegativo ||
+    pesoNegativo ||
+    raioInvalido ||
+    cidadeOrigemInvalida;
 
   const handleApplyNumericFilters = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -420,6 +491,33 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
           next.delete("peso_max");
         }
 
+        const ufLimpa = draftOrigemUf.trim().toUpperCase();
+        const cidadeLimpa = draftOrigemCidade.trim();
+        if (ufLimpa) {
+          next.set("origemUf", ufLimpa);
+          if (cidadeLimpa) {
+            next.set("origemCidade", cidadeLimpa);
+            if (numDraftRaioKm !== null && numDraftRaioKm > 0) {
+              next.set("raio", String(numDraftRaioKm));
+            } else {
+              next.delete("raio");
+            }
+          } else {
+            next.delete("origemCidade");
+            next.delete("raio");
+            if (next.get("ordenacao") === "menor_distancia") {
+              next.delete("ordenacao");
+            }
+          }
+        } else {
+          next.delete("origemUf");
+          next.delete("origemCidade");
+          next.delete("raio");
+          if (next.get("ordenacao") === "menor_distancia") {
+            next.delete("ordenacao");
+          }
+        }
+
         return next;
       },
       { replace: true }
@@ -434,6 +532,28 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     setDraftPesoMin("");
     setDraftPesoMax("");
     setDraftMetricaPeso(obterMetricaPadrao(filtroCategoria));
+    setDraftOrigemUf("");
+    setDraftOrigemCidade("");
+    setDraftRaioKm("");
+  };
+
+  const handleClearLocationFilter = () => {
+    setSearchParams(
+      (prevParams) => {
+        const next = new URLSearchParams(prevParams);
+        next.delete("origemUf");
+        next.delete("origemCidade");
+        next.delete("raio");
+        if (next.get("ordenacao") === "menor_distancia") {
+          next.delete("ordenacao");
+        }
+        return next;
+      },
+      { replace: true }
+    );
+    setDraftOrigemUf("");
+    setDraftOrigemCidade("");
+    setDraftRaioKm("");
   };
 
   const handleClearPriceFilter = () => {
@@ -474,6 +594,12 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
         next.delete("metrica_peso");
         next.delete("peso_min");
         next.delete("peso_max");
+        next.delete("origemUf");
+        next.delete("origemCidade");
+        next.delete("raio");
+        if (next.get("ordenacao") === "menor_distancia") {
+          next.delete("ordenacao");
+        }
         return next;
       },
       { replace: true }
@@ -482,6 +608,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     setDraftPrecoMax("");
     setDraftPesoMin("");
     setDraftPesoMax("");
+    setDraftOrigemUf("");
+    setDraftOrigemCidade("");
+    setDraftRaioKm("");
   };
 
   const handleClearAllFilters = () => {
@@ -491,13 +620,16 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     setDraftPrecoMax("");
     setDraftPesoMin("");
     setDraftPesoMax("");
+    setDraftOrigemUf("");
+    setDraftOrigemCidade("");
+    setDraftRaioKm("");
     setIsFilterPanelOpen(false);
 
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams();
         const ordem = prev.get("ordenacao");
-        if (ordem) next.set("ordenacao", ordem);
+        if (ordem && ordem !== "menor_distancia") next.set("ordenacao", ordem);
         return next;
       },
       { replace: true }
@@ -675,8 +807,36 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
       return true;
     })();
 
-    return passaCategoria && passaBusca && passaPreco && passaPesoVolume;
+    const passaLocalizacao = (() => {
+      if (!filtroOrigemUf) return true;
+      if (!filtroOrigemCidade) {
+        return (anuncio.uf || "").trim().toUpperCase() === filtroOrigemUf;
+      }
+      if (!coordenadasOrigem) return true;
+      const destCoords = obterCoordenadasMunicipio(anuncio.cidade, anuncio.uf);
+      if (!destCoords) return false;
+      const distKm = calcularDistanciaKm(coordenadasOrigem, destCoords);
+      if (filtroRaioKm !== null) {
+        return distKm <= filtroRaioKm;
+      }
+      return true;
+    })();
+
+    return (
+      passaCategoria &&
+      passaBusca &&
+      passaPreco &&
+      passaPesoVolume &&
+      passaLocalizacao
+    );
   });
+
+  const obterDistanciaAnuncioKm = (anuncio: MarketplaceAd): number | null => {
+    if (!coordenadasOrigem) return null;
+    const destCoords = obterCoordenadasMunicipio(anuncio.cidade, anuncio.uf);
+    if (!destCoords) return null;
+    return calcularDistanciaKm(coordenadasOrigem, destCoords);
+  };
 
   const obterPesoTotalToneladas = (anuncio: MarketplaceAd): number => {
     if (anuncio.categoria === "GRAOS") {
@@ -692,7 +852,11 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   };
 
   const anunciosOrdenados = [...anunciosFiltrados].sort((a, b) => {
-    if (ordenacaoAtiva === "menor_preco") {
+    if (ordenacaoAtiva === "menor_distancia" && coordenadasOrigem) {
+      const distA = obterDistanciaAnuncioKm(a) ?? Number.MAX_SAFE_INTEGER;
+      const distB = obterDistanciaAnuncioKm(b) ?? Number.MAX_SAFE_INTEGER;
+      if (distA !== distB) return distA - distB;
+    } else if (ordenacaoAtiva === "menor_preco") {
       const diff = a.precoTotal - b.precoTotal;
       if (diff !== 0) return diff;
     } else if (ordenacaoAtiva === "maior_preco") {
@@ -715,9 +879,28 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   const temCategoriaAtiva = filtroCategoria !== "TODOS" || filtroCultura !== "TODAS";
   const temPrecoAtivo = filtroPrecoMin !== null || filtroPrecoMax !== null;
   const temPesoAtivo = filtroPesoMin !== null || filtroPesoMax !== null;
-  const activeNumericFilterCount = (temPrecoAtivo ? 1 : 0) + (temPesoAtivo ? 1 : 0);
+  const temLocalizacaoAtiva = Boolean(filtroOrigemUf);
+  const activeNumericFilterCount =
+    (temPrecoAtivo ? 1 : 0) +
+    (temPesoAtivo ? 1 : 0) +
+    (temLocalizacaoAtiva ? 1 : 0);
   const temFiltroAtivo =
-    temBuscaAtiva || temCategoriaAtiva || temPrecoAtivo || temPesoAtivo;
+    temBuscaAtiva ||
+    temCategoriaAtiva ||
+    temPrecoAtivo ||
+    temPesoAtivo ||
+    temLocalizacaoAtiva;
+
+  const textoTagLocalizacao = (() => {
+    if (!temLocalizacaoAtiva) return "";
+    if (!filtroOrigemCidade) {
+      return `Estado: ${filtroOrigemUf}`;
+    }
+    if (filtroRaioKm !== null) {
+      return `Até ${filtroRaioKm} km de ${filtroOrigemCidade} - ${filtroOrigemUf}`;
+    }
+    return `Origem: ${filtroOrigemCidade} - ${filtroOrigemUf}`;
+  })();
 
   const textoTagPreco = (() => {
     if (!temPrecoAtivo) return "";
@@ -880,6 +1063,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                     aria-label="Critério de ordenação dos anúncios"
                   >
                     <option value="recentes">Mais recentes</option>
+                    {coordenadasOrigem && (
+                      <option value="menor_distancia">Menor distância</option>
+                    )}
                     <option value="menor_preco">Menor preço total</option>
                     <option value="maior_preco">Maior preço total</option>
                     <option value="maior_peso">Maior peso / volume</option>
@@ -894,10 +1080,10 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                   onClick={handleToggleFilterPanel}
                   aria-expanded={isFilterPanelOpen}
                   aria-controls="market-filter-panel"
-                  title="Filtros avançados de preço e volume"
+                  title="Filtros avançados de preço, peso e localização"
                 >
                   <Icon name="sliders" className="market-filter-btn-icon" />
-                  <span>Filtros de Preço e Peso</span>
+                  <span>Filtros e Distância</span>
                   {activeNumericFilterCount > 0 && (
                     <span className="market-filter-badge" title={`${activeNumericFilterCount} filtros ativos`}>
                       {activeNumericFilterCount}
@@ -1169,6 +1355,145 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                     </p>
                   )}
                 </div>
+
+                {/* Grupo 3: Localização e Distância (US-022) */}
+                <div className="market-filter-group market-filter-group--location">
+                  <div className="market-filter-group__header">
+                    <label className="market-filter-group__label">
+                      Localização e Distância
+                    </label>
+                    <span className="market-filter-group__hint">
+                      Escolha um município de origem para calcular a distância até os lotes
+                    </span>
+                  </div>
+
+                  {perfilCidade && perfilUf && (
+                    <div className="market-location-shortcut">
+                      <button
+                        type="button"
+                        className="market-location-shortcut__btn"
+                        onClick={() => {
+                          setDraftOrigemUf(perfilUf);
+                          setDraftOrigemCidade(perfilCidade);
+                        }}
+                      >
+                        <Icon name="location" />
+                        <span>
+                          Usar cidade do meu perfil ({perfilCidade} - {perfilUf})
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="market-location-grid">
+                    <div className="market-location-field">
+                      <label htmlFor="market-origin-uf" className="market-location-field__label">
+                        Estado (UF)
+                      </label>
+                      <select
+                        id="market-origin-uf"
+                        className="market-location-select"
+                        value={draftOrigemUf}
+                        onChange={(e) => {
+                          const novaUf = e.target.value;
+                          setDraftOrigemUf(novaUf);
+                          setDraftOrigemCidade("");
+                          if (!novaUf) setDraftRaioKm("");
+                        }}
+                      >
+                        <option value="">Todo o Brasil</option>
+                        {UFS_BRASIL.map((estado) => (
+                          <option key={estado.sigla} value={estado.sigla}>
+                            {estado.sigla} — {estado.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="market-location-field">
+                      <label htmlFor="market-origin-city" className="market-location-field__label">
+                        Município de origem
+                      </label>
+                      <input
+                        id="market-origin-city"
+                        type="text"
+                        list="market-origin-cities"
+                        className={`market-number-input market-location-input ${
+                          cidadeOrigemInvalida ? "market-number-input--error" : ""
+                        }`}
+                        placeholder={
+                          draftOrigemUf
+                            ? "Digite ou selecione o município..."
+                            : "Selecione a UF primeiro"
+                        }
+                        value={draftOrigemCidade}
+                        disabled={!draftOrigemUf}
+                        onChange={(e) => setDraftOrigemCidade(e.target.value)}
+                      />
+                      <datalist id="market-origin-cities">
+                        {obterTodosMunicipiosPorUf(draftOrigemUf).map((cidade) => (
+                          <option key={cidade} value={cidade} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div className="market-location-field">
+                      <label htmlFor="market-origin-radius" className="market-location-field__label">
+                        Distância máxima (km)
+                      </label>
+                      <div className="market-input-wrapper">
+                        <input
+                          id="market-origin-radius"
+                          type="number"
+                          min="1"
+                          step="1"
+                          className={`market-number-input ${
+                            raioInvalido ? "market-number-input--error" : ""
+                          }`}
+                          placeholder={
+                            draftOrigemCidade.trim()
+                              ? "Sem limite (ex: 300)"
+                              : "Opcional após município"
+                          }
+                          value={draftRaioKm}
+                          disabled={!draftOrigemUf || !draftOrigemCidade.trim()}
+                          onChange={(e) => setDraftRaioKm(e.target.value)}
+                        />
+                        <span className="market-input-suffix">km</span>
+                      </div>
+                      <div className="market-radius-chips" aria-label="Atalhos rápidos de distância">
+                        {[100, 300, 600].map((km) => (
+                          <button
+                            key={km}
+                            type="button"
+                            className={`market-radius-chip ${
+                              draftRaioKm === String(km) ? "market-radius-chip--active" : ""
+                            }`}
+                            disabled={!draftOrigemUf || !draftOrigemCidade.trim()}
+                            onClick={() => setDraftRaioKm(String(km))}
+                          >
+                            {km} km
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {cidadeOrigemInvalida && (
+                    <p className="market-filter-error" role="alert">
+                      <Icon name="alert" />
+                      <span>
+                        Município não encontrado na base do IBGE para {draftOrigemUf}. Selecione uma opção da lista.
+                      </span>
+                    </p>
+                  )}
+                  {raioInvalido && (
+                    <p className="market-filter-error" role="alert">
+                      <Icon name="alert" />
+                      <span>A distância máxima deve ser maior que zero km.</span>
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Rodapé de Ações do Painel */}
@@ -1269,6 +1594,23 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                       onClick={handleClearWeightFilter}
                       title="Remover filtro de peso ou volume"
                       aria-label="Remover filtro de peso ou volume"
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </span>
+                )}
+
+                {/* Tag de Localização e Distância (US-022) */}
+                {temLocalizacaoAtiva && (
+                  <span className="market-filter-pill">
+                    <span className="market-filter-pill__icon">📍</span>
+                    <span>{textoTagLocalizacao}</span>
+                    <button
+                      type="button"
+                      className="market-filter-pill__btn"
+                      onClick={handleClearLocationFilter}
+                      title="Remover filtro de localização e distância"
+                      aria-label="Remover filtro de localização e distância"
                     >
                       <Icon name="close" />
                     </button>
@@ -1463,6 +1805,17 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                       <span>
                         {anuncio.cidade}, {anuncio.uf}
                       </span>
+                      {(() => {
+                        const distanciaKm = obterDistanciaAnuncioKm(anuncio);
+                        if (distanciaKm === null) return null;
+                        return (
+                          <span className="market-card__distance">
+                            {distanciaKm === 0
+                              ? "· Mesmo município"
+                              : `· ~${distanciaKm.toLocaleString("pt-BR")} km`}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {anuncio.categoria === "GRAOS" ? (

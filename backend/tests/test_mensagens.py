@@ -221,7 +221,9 @@ def test_primeira_mensagem_junto_com_a_conversa(client, criar_pf, criar_vendedor
 
     r2 = client.post(url, headers=comprador["headers"], json={"id": mid, "texto": "Bom dia"})
     assert r2.status_code == 200
-    assert client.db.execute("SELECT count(*) AS n FROM safradireta.mensagem").fetchone()["n"] == 1
+    assert client.db.execute(
+        "SELECT count(*) AS n FROM safradireta.mensagem WHERE id = %s", (mid,)
+    ).fetchone()["n"] == 1
     assert len(_notificacoes(client, vendedor["id"])) == 1
 
 

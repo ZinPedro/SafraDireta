@@ -6,7 +6,7 @@ destinatario e criada na mesma transacao da mensagem.
 from psycopg import Connection
 
 from app.errors import conflito, invalido, nao_encontrado
-from app.services import conversa_service, notificacao_service
+from app.services import anexo_service, conversa_service, notificacao_service
 from app.services.conversa_service import _AVATAR, _NOME
 
 MAX_TEXTO = 2000
@@ -22,8 +22,10 @@ LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
 """
 
 
-def validar_texto(texto) -> str:
+def validar_texto(texto, permite_vazio=False) -> str:
     limpo = (texto or "").strip()
+    if not limpo and permite_vazio:
+        return ""
     if not limpo:
         raise invalido("Escreva uma mensagem.", {"texto": "Escreva uma mensagem."})
     if len(limpo) > MAX_TEXTO:
@@ -32,7 +34,7 @@ def validar_texto(texto) -> str:
     return limpo
 
 
-def _formatar(l: dict) -> dict:
+def _formatar(l: dict, anexos=None) -> dict:
     return {
         "id": str(l["id"]),
         "conversaId": str(l["conversa_id"]),
@@ -40,7 +42,7 @@ def _formatar(l: dict) -> dict:
         "remetenteNome": l["remetente_nome"],
         "remetenteAvatarUrl": l["remetente_avatar"],
         "texto": l["texto"],
-        "anexos": [],
+        "anexos": anexos or [],
         "criadoEm": l["criado_em"],
         "lida": l["lida_em"] is not None,
         "lidaEm": l["lida_em"],
@@ -48,7 +50,13 @@ def _formatar(l: dict) -> dict:
 
 
 def _por_id(conn: Connection, mensagem_id) -> dict:
-    return _formatar(conn.execute(f"{_SELECT_MSG} WHERE m.id = %s", (mensagem_id,)).fetchone())
+    linha = conn.execute(f"{_SELECT_MSG} WHERE m.id = %s", (mensagem_id,)).fetchone()
+    return _formatar(linha, anexo_service.da_mensagem(conn, [mensagem_id]).get(mensagem_id))
+
+
+def _formatar_lista(conn: Connection, linhas: list) -> list:
+    anexos = anexo_service.da_mensagem(conn, [l["id"] for l in linhas])
+    return [_formatar(l, anexos.get(l["id"])) for l in linhas]
 
 
 def _participante(conn: Connection, conversa_id, eu, bloquear=False) -> dict:
@@ -66,7 +74,7 @@ def _participante(conn: Connection, conversa_id, eu, bloquear=False) -> dict:
     return linha
 
 
-def _repeticao(conn: Connection, mensagem_id, conversa_id, eu, texto):
+def _repeticao(conn: Connection, mensagem_id, conversa_id, eu, texto, checksums=()):
     """Reenvio com o mesmo id: devolve a mensagem gravada se for igual, 409 se for outra coisa."""
     if mensagem_id is None:
         return None
@@ -78,7 +86,16 @@ def _repeticao(conn: Connection, mensagem_id, conversa_id, eu, texto):
         return None
     if (str(atual["conversa_id"]), str(atual["remetente_id"]), atual["texto"]) != (str(conversa_id), str(eu), texto):
         raise conflito("Este id de mensagem já foi usado com outro conteúdo.", {"id": "Id já utilizado."})
+    if sorted(anexo_service.checksums_da_mensagem(conn, mensagem_id)) != sorted(checksums):
+        raise conflito("Este id de mensagem já foi usado com outros anexos.", {"id": "Id já utilizado."})
     return _por_id(conn, mensagem_id)
+
+
+def _resumo(texto: str, anexos: int) -> str:
+    if not anexos:
+        return f'"{notificacao_service.resumir(texto, 80)}"'
+    extra = "enviou um anexo" if anexos == 1 else f"enviou {anexos} anexos"
+    return f'"{notificacao_service.resumir(texto, 60)}" ({extra})' if texto else extra.capitalize()
 
 
 def _nome_remetente(conn: Connection, conta_id) -> str:
@@ -93,15 +110,34 @@ def _nome_remetente(conn: Connection, conta_id) -> str:
     return linha["nome"]
 
 
-def enviar(conn: Connection, atual: dict, conversa_id, texto, mensagem_id=None) -> tuple[dict, bool]:
-    """Grava a mensagem e avisa o outro participante. Devolve (mensagem, criada)."""
-    texto = validar_texto(texto)
-    eu = atual["conta_id"]
+def enviar(
+    conn: Connection, atual: dict, conversa_id, texto, mensagem_id=None, arquivos=()
+) -> tuple[dict, bool]:
+    """Grava a mensagem (com anexos opcionais) e avisa o outro participante.
 
+    `arquivos` e uma lista de (nome, bytes). Com anexo, o texto pode ficar vazio.
+    Devolve (mensagem, criada).
+    """
+    arquivos = list(arquivos)
+    texto = validar_texto(texto, permite_vazio=bool(arquivos))
+    validos = anexo_service.validar(arquivos)
+    checksums = [a["checksum"] for a in validos]
+    eu = atual["conta_id"]
+    caminhos = []
+
+    try:
+        return _enviar(conn, eu, conversa_id, texto, mensagem_id, validos, checksums, caminhos)
+    except Exception:
+        for caminho in caminhos:
+            caminho.unlink(missing_ok=True)
+        raise
+
+
+def _enviar(conn, eu, conversa_id, texto, mensagem_id, validos, checksums, caminhos):
     with conn.transaction():
         conversa = _participante(conn, conversa_id, eu, bloquear=True)
 
-        existente = _repeticao(conn, mensagem_id, conversa_id, eu, texto)
+        existente = _repeticao(conn, mensagem_id, conversa_id, eu, texto, checksums)
         if existente is not None:
             return existente, False
 
@@ -117,8 +153,10 @@ def enviar(conn: Connection, atual: dict, conversa_id, texto, mensagem_id=None) 
         ).fetchone()
         if nova is None:
             # Corrida com outro envio do mesmo id: reavalia como repeticao.
-            repetida = _repeticao(conn, mensagem_id, conversa_id, eu, texto)
+            repetida = _repeticao(conn, mensagem_id, conversa_id, eu, texto, checksums)
             return repetida, False
+
+        caminhos.extend(anexo_service.gravar(conn, eu, nova["id"], validos))
 
         conn.execute(
             "UPDATE safradireta.conversa SET atualizado_em = %s WHERE id = %s",
@@ -133,7 +171,7 @@ def enviar(conn: Connection, atual: dict, conversa_id, texto, mensagem_id=None) 
             destinatario,
             "CHAT_MESSAGE",
             f"Nova mensagem de {_nome_remetente(conn, eu)}",
-            f'{conversa["titulo"]}: "{notificacao_service.resumir(texto, 80)}"',
+            f'{conversa["titulo"]}: {_resumo(texto, len(validos))}',
             f"/negociacoes/{conversa_id}",
             f"mensagem:{nova['id']}",
         )
@@ -169,7 +207,7 @@ def listar(conn: Connection, atual: dict, conversa_id, limite=50, antes=None, de
         mais = len(linhas) > limite
         linhas = list(reversed(linhas[:limite]))
         return {
-            "itens": [_formatar(l) for l in linhas],
+            "itens": _formatar_lista(conn, linhas),
             "temMaisAntigas": mais,
             "temMaisRecentes": antes is not None,
         }
@@ -183,7 +221,7 @@ def listar(conn: Connection, atual: dict, conversa_id, limite=50, antes=None, de
     ).fetchall()
     mais = len(linhas) > limite
     return {
-        "itens": [_formatar(l) for l in linhas[:limite]],
+        "itens": _formatar_lista(conn, linhas[:limite]),
         "temMaisAntigas": True,
         "temMaisRecentes": mais,
     }
@@ -200,6 +238,11 @@ def marcar_lidas(conn: Connection, atual: dict, conversa_id) -> dict:
             (conversa_id, eu),
         ).rowcount
     return {"marcadas": n}
+
+
+def link_anexo(conn: Connection, atual: dict, conversa_id, arquivo_id) -> dict:
+    _participante(conn, conversa_id, atual["conta_id"])
+    return anexo_service.gerar_link(conn, conversa_id, arquivo_id)
 
 
 def iniciar_e_enviar(conn: Connection, atual: dict, anuncio_id, texto, mensagem_id=None):

@@ -19,6 +19,7 @@ class Settings:
     cors_origins: list[str]
     sessao_horas: int
     upload_dir: Path
+    anexo_secret: bytes
 
 
 @lru_cache(maxsize=1)
@@ -35,4 +36,10 @@ def get_settings() -> Settings:
             str(Path(__file__).resolve().parents[1] / "uploads"),
         )
     ).resolve(),
+    # Chave dos links temporarios de anexo. Em producao defina ANEXO_SECRET; sem ela, em dev,
+    # deriva da senha do banco para nao quebrar entre reinicios.
+    anexo_secret=(
+        os.environ.get("ANEXO_SECRET")
+        or "safradireta-anexo:" + os.environ.get("PGPASSWORD", "dev")
+    ).encode(),
 )

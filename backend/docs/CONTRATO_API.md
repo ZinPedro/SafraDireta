@@ -362,6 +362,18 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 
 `POST /api/conversas/{id}/lidas` marca só as mensagens recebidas ainda não lidas (a primeira data de leitura é preservada). Resposta `{"marcadas": n}`. Ler mensagens e ler notificação são ações separadas.
 
+### Anexos no chat (US-030)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/mensagens/anexos` (multipart). Campos: `arquivos` (1 a 5), `texto` opcional, `id` opcional (idempotência, igual à US-029). Com anexo o texto pode ficar vazio.
+
+* Aceita imagem JPEG, PNG, WEBP e PDF, até 10 MB cada. O tipo vem do conteúdo real do arquivo; extensão e Content-Type enviados não valem. Inválido, vazio, corrompido ou grande dá 422 e nada é gravado.
+* Mesmas regras de acesso da mensagem: só participante (404), anúncio VENDIDO/CANCELADO dá 409. Se algo falha, mensagem, registros e arquivos físicos são desfeitos juntos.
+* Reenvio com o mesmo `id`, texto e arquivos devolve a mensagem (200); com outro conteúdo, 409.
+* Resposta e itens de `GET .../mensagens` trazem `anexos: [{id, nomeOriginal, mimeType, tamanhoBytes, tipo: "IMAGEM"|"DOCUMENTO"}]`. Sem URL fixa.
+* A notificação do destinatário avisa que chegou anexo, sem expor nome do arquivo.
+
+`GET /api/conversas/{id}/anexos/{arquivoId}/link` (login, só participantes) devolve `{url, expiraEm, validadeSegundos: 300}`. A `url` (`/api/anexos/{token}`) abre sem Authorization, serve para `<img src>` ou nova aba, expira em 5 minutos e é assinada: link expirado, adulterado ou de arquivo removido responde sempre 404. Peça um link novo quando for abrir o anexo. Em produção defina `ANEXO_SECRET` no ambiente.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -372,6 +384,7 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 * US008 (editar perfil): `GET` e `PATCH /api/perfil`, `PATCH /api/perfil/email`.
 * Sprint 4: US-028 (`POST /api/anuncios/{id}/conversas`, `GET /api/anuncios/{id}/conversa`, `GET /api/conversas`, `GET /api/conversas/{id}`).
 * Sprint 4: US-029 (`POST /api/conversas/{id}/mensagens`, `GET /api/conversas/{id}/mensagens`, `POST /api/conversas/{id}/lidas`, primeira mensagem opcional em `POST /api/anuncios/{id}/conversas`).
+* Sprint 4: US-030 (`POST /api/conversas/{id}/mensagens/anexos`, `GET /api/conversas/{id}/anexos/{arquivoId}/link`, `GET /api/anexos/{token}`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

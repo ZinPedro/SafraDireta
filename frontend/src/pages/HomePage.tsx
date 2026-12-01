@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import heroImage from "../assets/images/harvest-sunset.jpeg";
 import sellerImage from "../assets/images/farm-landscape.jpeg";
 import { Icon } from "../components/Icon";
+import { VerifiedBadge } from "../components/VerifiedBadge";
 import {
   CategoryPlaceholder,
   OfferPlaceholder,
@@ -30,14 +31,19 @@ export function HomePage({
 
   useEffect(() => {
     let isMounted = true;
-    listarAnunciosMercado().then((res) => {
-      if (isMounted) setAnuncios(res.slice(0, 6));
-    });
-    listarTodosProdutoresPublicos().then((res) => {
-      if (isMounted) setProdutores(res.slice(0, 3));
-    });
+    const carregar = () => {
+      listarAnunciosMercado().then((res) => {
+        if (isMounted) setAnuncios(res.slice(0, 6));
+      });
+      listarTodosProdutoresPublicos().then((res) => {
+        if (isMounted) setProdutores(res.slice(0, 3));
+      });
+    };
+    carregar();
+    window.addEventListener("safra:verified-badge-updated", carregar);
     return () => {
       isMounted = false;
+      window.removeEventListener("safra:verified-badge-updated", carregar);
     };
   }, []);
   return (
@@ -155,7 +161,13 @@ export function HomePage({
                         <Icon name="leaf" />
                       </div>
                       <h3>{anuncio.titulo}</h3>
-                      <p className="offer-card__producer">{anuncio.farmName}</p>
+                      <p className="offer-card__producer">
+                        {anuncio.farmName}
+                        <VerifiedBadge
+                          variant="compact"
+                          verified={Boolean(anuncio.hasVerifiedBadge)}
+                        />
+                      </p>
                       <p
                         className="offer-card__location"
                         title={`${anuncio.cidade} - ${anuncio.uf}${anuncio.regiaoAproximada ? ` (${anuncio.regiaoAproximada})` : ""}`}
@@ -268,9 +280,11 @@ export function HomePage({
                       className="producer-card__avatar"
                     />
                     <div>
-                      <span className="producer-card__label">
-                        {produtor.seloVerificado ? "Produtor Verificado" : "Produtor Rural"}
-                      </span>
+                      <VerifiedBadge
+                        variant="full"
+                        verified={Boolean(produtor.hasVerifiedBadge)}
+                        showUnverifiedLabel
+                      />
                       <h3>{produtor.farmName}</h3>
                       <p>
                         <Icon name="location" />

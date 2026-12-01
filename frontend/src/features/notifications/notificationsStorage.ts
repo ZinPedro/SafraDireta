@@ -1,6 +1,13 @@
-import type { AppNotification } from "./notification.types";
+import type { AppNotification, NotificationFilterTab } from "./notification.types";
+import {
+  apiListarNotificacoes,
+  apiMarcarNotificacaoLida,
+  apiMarcarTodasNotificacoesLidas,
+  apiObterNaoLidasNotificacoes,
+} from "./notificationsApi";
 
 const NOTIFICATIONS_STORAGE_KEY = "safradireta_notifications";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function carregarNotificacoesRaw(): AppNotification[] {
   if (typeof window === "undefined" && typeof localStorage === "undefined") {
@@ -143,6 +150,12 @@ export function getNotificationIcon(tipo: AppNotification["tipo"]) {
       return "box" as const;
     case "FAVORITE_PAUSED":
       return "pause" as const;
+    case "VERIFIED_BADGE_GRANTED":
+      return "shield" as const;
+    case "AD_MODERATED":
+      return "alert" as const;
+    case "REPORT_RESOLVED":
+      return "check" as const;
     default:
       return "bell" as const;
   }
@@ -151,17 +164,108 @@ export function getNotificationIcon(tipo: AppNotification["tipo"]) {
 export function getNotificationToneClass(tipo: AppNotification["tipo"]): string {
   switch (tipo) {
     case "CHAT_MESSAGE":
+    case "VERIFIED_BADGE_GRANTED":
+    case "REPORT_RESOLVED":
       return "notif-item__icon--chat";
     case "DOCUMENT_REQUEST":
     case "DOCUMENT_APPROVED":
       return "notif-item__icon--doc";
     case "DOCUMENT_REJECTED":
+    case "AD_MODERATED":
       return "notif-item__icon--warn";
     case "FAVORITE_CLOSED":
     case "FAVORITE_PAUSED":
       return "notif-item__icon--fav";
     default:
       return "notif-item__icon--chat";
+  }
+}
+
+export async function sincronizarNotificacoesComBackend(
+  usuarioId: string,
+  token?: string,
+  filtro: NotificationFilterTab = "TODAS"
+): Promise<{ itens: AppNotification[]; naoLidas: number } | null> {
+  if (!usuarioId || !token || token.startsWith("admin-")) return null;
+  try {
+    const resp = await apiListarNotificacoes(token, filtro, 1, 50);
+    const remotas: AppNotification[] = (resp.itens || []).map((n) => ({
+      id: n.id,
+      usuarioId,
+      tipo: n.tipo,
+      titulo: n.titulo,
+      mensagem: n.mensagem,
+      linkDestino: n.linkDestino,
+      lida: Boolean(n.lida),
+      criadoEm: n.criadoEm,
+    }));
+
+    if (filtro === "TODAS") {
+      const todasLocais = carregarNotificacoesRaw();
+      const outrosUsuarios = todasLocais.filter((n) => n.usuarioId !== usuarioId);
+      // Preserva notificações locais exclusivas de mock (prefixo notif_) que não têm equivalente no banco ainda
+      const locaisExclusivas = todasLocais.filter(
+        (n) => n.usuarioId === usuarioId && !UUID_RE.test(n.id)
+      );
+      const combinadasUsuario = [...remotas, ...locaisExclusivas].sort(
+        (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+      );
+      salvarNotificacoesRaw([...combinadasUsuario, ...outrosUsuarios].slice(0, 150));
+      const naoLidasLocaisExclusivas = locaisExclusivas.filter((n) => !n.lida).length;
+      return {
+        itens: combinadasUsuario,
+        naoLidas: (resp.naoLidas ?? 0) + naoLidasLocaisExclusivas,
+      };
+    }
+
+    return { itens: remotas, naoLidas: resp.naoLidas ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+export async function obterNaoLidasBackend(
+  usuarioId: string,
+  token?: string
+): Promise<number | null> {
+  if (!usuarioId || !token || token.startsWith("admin-")) return null;
+  try {
+    const res = await apiObterNaoLidasNotificacoes(token);
+    const locaisExclusivasNaoLidas = carregarNotificacoesRaw().filter(
+      (n) => n.usuarioId === usuarioId && !UUID_RE.test(n.id) && !n.lida
+    ).length;
+    return (res.naoLidas ?? 0) + locaisExclusivasNaoLidas;
+  } catch {
+    return null;
+  }
+}
+
+export async function marcarComoLidaAsync(
+  notificationId: string,
+  usuarioId?: string,
+  token?: string
+): Promise<void> {
+  marcarComoLida(notificationId, usuarioId);
+  if (token && !token.startsWith("admin-") && UUID_RE.test(notificationId)) {
+    try {
+      await apiMarcarNotificacaoLida(token, notificationId);
+    } catch {
+      /* mantém estado local otimista */
+    }
+  }
+}
+
+export async function marcarTodasComoLidasAsync(
+  usuarioId: string,
+  token?: string
+): Promise<void> {
+  marcarTodasComoLidas(usuarioId);
+  if (token && !token.startsWith("admin-")) {
+    try {
+      await apiMarcarTodasNotificacoesLidas(token);
+    } catch {
+      /* mantém estado local otimista */
+    }
   }
 }
 

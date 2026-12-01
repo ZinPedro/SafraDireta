@@ -48,6 +48,7 @@ export interface UserProfileData {
     categories: SellerCategory[];
     hasOwnTransport: boolean;
     bannerUrl?: string;
+    hasVerifiedBadge?: boolean;
   };
 }
 

@@ -429,19 +429,30 @@ export function adaptarAnuncioDaApiParaFrontend(
   const knownMeta = KNOWN_AD_METADATA[adId];
 
   const resolvedVendedorId = String(
-    apiAd.vendedorId || fallbackLocal?.vendedorId || knownMeta?.vendedorId || ""
+    apiAd.vendedorId || apiAd.vendedor?.id || fallbackLocal?.vendedorId || knownMeta?.vendedorId || ""
   );
   const resolvedVendedorNome =
     apiAd.vendedor?.nome ||
     fallbackLocal?.vendedorNome ||
     knownMeta?.vendedorNome ||
     "Produtor Rural";
+  const resolvedVendedorAvatar =
+    apiAd.vendedor?.avatarUrl || fallbackLocal?.vendedorAvatar;
   const resolvedFarmName =
     apiAd.farmName ||
+    apiAd.vendedor?.farmName ||
+    apiAd.vendedor?.nomePropriedade ||
     apiAd.nomePropriedade ||
     fallbackLocal?.farmName ||
     knownMeta?.farmName ||
     "Fazenda";
+  const resolvedHasVerifiedBadge = Boolean(
+    apiAd.hasVerifiedBadge ??
+      apiAd.vendedor?.hasVerifiedBadge ??
+      apiAd.vendedor?.seloVerificado ??
+      apiAd.seloVerificado ??
+      fallbackLocal?.hasVerifiedBadge
+  );
 
   const isAnimal = apiAd.categoria === "ANIMAL" || Boolean(apiAd.quantidadeCabecas);
   const midias = Array.isArray(apiAd.midias) ? apiAd.midias : [];
@@ -526,7 +537,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       id: adId,
       vendedorId: resolvedVendedorId,
       vendedorNome: resolvedVendedorNome,
-      vendedorAvatar: fallbackLocal?.vendedorAvatar,
+      vendedorAvatar: resolvedVendedorAvatar,
       farmName: resolvedFarmName,
       titulo: apiAd.titulo || "",
       descricao: apiAd.descricao || undefined,
@@ -554,6 +565,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       atualizadoEm: apiAd.atualizadoEm,
       status,
       seloVerificado: true,
+      hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
       observacoesEncerramento,
@@ -584,7 +596,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       id: adId,
       vendedorId: resolvedVendedorId,
       vendedorNome: resolvedVendedorNome,
-      vendedorAvatar: fallbackLocal?.vendedorAvatar,
+      vendedorAvatar: resolvedVendedorAvatar,
       farmName: resolvedFarmName,
       titulo: apiAd.titulo || "",
       descricao: apiAd.descricao || undefined,
@@ -615,6 +627,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       atualizadoEm: apiAd.atualizadoEm,
       status,
       seloVerificado: true,
+      hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
       observacoesEncerramento,
@@ -956,6 +969,69 @@ export async function apiDecidirSolicitacaoDocumento(
   if (!resp.ok) {
     const errorBody = await resp.json().catch(() => null);
     throw new Error(errorBody?.erro?.mensagem || `Erro ao atualizar solicitação de documento (HTTP ${resp.status})`);
+  }
+  return resp.json();
+}
+
+/* =========================================================================
+   LOCALIZAÇÃO APROXIMADA (US-033) E PERFIL PÚBLICO (US-035)
+   ========================================================================= */
+
+export interface LocalizacaoAproximadaApi {
+  anuncioId: string;
+  cidade: string | null;
+  uf: string | null;
+  regiaoAproximada: string | null;
+  aproximada: boolean;
+  coordenadas: {
+    latitude: number;
+    longitude: number;
+    precisaoMetros: number;
+  } | null;
+}
+
+export async function apiObterLocalizacaoAnuncio(
+  anuncioId: string
+): Promise<LocalizacaoAproximadaApi> {
+  const resp = await fetch(`/api/anuncios/${anuncioId}/localizacao`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao consultar localização aproximada (HTTP ${resp.status})`);
+  }
+  return resp.json();
+}
+
+export interface PerfilPublicoApi {
+  id: string;
+  tipo: "PF" | "PJ";
+  nome: string;
+  avatarUrl: string | null;
+  membroDesde: string;
+  vendedor: {
+    nomePropriedade: string | null;
+    bio: string | null;
+    cidade: string | null;
+    uf: string | null;
+    categorias: string[];
+    possuiTransporte: boolean;
+    seloVerificado: boolean;
+    lotesAtivos: number;
+    telefoneComercial: string | null;
+  } | null;
+  reputacao?: { media: number | null; totalAvaliacoes: number };
+  avaliacoes?: unknown[];
+}
+
+export async function apiObterPerfilPublico(
+  contaId: string,
+  token?: string
+): Promise<PerfilPublicoApi> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const resp = await fetch(`/api/perfis/${contaId}`, { headers });
+  if (!resp.ok) {
+    throw new Error(`Perfil público não encontrado (HTTP ${resp.status})`);
   }
   return resp.json();
 }

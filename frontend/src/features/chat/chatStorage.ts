@@ -184,6 +184,7 @@ export async function processarArquivoAnexoChat(file: File): Promise<ChatAttachm
       tamanhoBytes: comprimida.tamanhoBytes,
       url: comprimida.url,
       tipo: "IMAGEM",
+      rawFile: file,
     };
   }
 
@@ -194,6 +195,7 @@ export async function processarArquivoAnexoChat(file: File): Promise<ChatAttachm
     tamanhoBytes: file.size,
     url: pdfUrl,
     tipo: "DOCUMENTO_PDF",
+    rawFile: file,
   };
 }
 

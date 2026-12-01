@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
+import { VERIFIED_PRODUCER_TOOLTIP, VerifiedBadge } from "../../components/VerifiedBadge";
 import { routes } from "../../data/site";
 import farmImage from "../../assets/images/farm-landscape.jpeg";
 import { formatPhone, phoneDigits } from "../profile/profile";
@@ -22,18 +23,23 @@ export function PublicProducerProfilePage() {
     if (!id) return;
     let isMounted = true;
 
-    Promise.all([obterPerfilProdutorPublico(id), listarAnunciosPublicosProdutor(id)])
-      .then(([perfilRes, anunciosRes]) => {
-        if (!isMounted) return;
-        setProfile(perfilRes);
-        setAds(anunciosRes);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
+    const carregar = () => {
+      Promise.all([obterPerfilProdutorPublico(id), listarAnunciosPublicosProdutor(id)])
+        .then(([perfilRes, anunciosRes]) => {
+          if (!isMounted) return;
+          setProfile(perfilRes);
+          setAds(anunciosRes);
+        })
+        .finally(() => {
+          if (isMounted) setIsLoading(false);
+        });
+    };
 
+    carregar();
+    window.addEventListener("safra:verified-badge-updated", carregar);
     return () => {
       isMounted = false;
+      window.removeEventListener("safra:verified-badge-updated", carregar);
     };
   }, [id]);
 
@@ -94,8 +100,20 @@ export function PublicProducerProfilePage() {
                 className="producer-hero-avatar"
               />
               <div className="producer-hero-titles">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap", marginBottom: "0.35rem" }}>
+                  <VerifiedBadge
+                    variant="full"
+                    verified={Boolean(profile.hasVerifiedBadge)}
+                    showUnverifiedLabel
+                  />
+                </div>
                 <h1 className="producer-hero-title">{profile.farmName}</h1>
                 <p className="producer-hero-owner">Produtor Responsável: {profile.nome}</p>
+                {profile.hasVerifiedBadge && (
+                  <p style={{ margin: "0.2rem 0 0.45rem", fontSize: "0.84rem", color: "#166534", fontWeight: 500 }}>
+                    {VERIFIED_PRODUCER_TOOLTIP}
+                  </p>
+                )}
                 <div className="producer-hero-meta">
                   <span className="producer-meta-item">
                     <Icon name="location" /> {profile.city} — {profile.state}

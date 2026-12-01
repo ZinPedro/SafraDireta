@@ -44,7 +44,7 @@ def test_nunca_expoe_endereco_de_retirada(client, criar_vendedor, criar_anuncio)
     end = client.db.execute(
         """INSERT INTO safradireta.endereco
                (conta_id, rotulo, logradouro, numero, bairro, municipio, uf, cep, referencia_acesso, latitude, longitude)
-           VALUES (%s, 'Fazenda', 'Estrada Secreta do Sitio', '777', 'Bairro Reservado', 'Campinas', 'SP',
+           VALUES (%s, 'Fazenda', 'Estrada Secreta do Sitio', 'Lote-ZZ9', 'Bairro Reservado', 'Campinas', 'SP',
                    '13000000', 'Portao azul', -22.123456, -47.654321) RETURNING id""",
         (vendedor["id"],),
     ).fetchone()["id"]
@@ -53,12 +53,12 @@ def test_nunca_expoe_endereco_de_retirada(client, criar_vendedor, criar_anuncio)
         (end, anuncio["id"]),
     )
     corpo = client.get(f"/api/anuncios/{anuncio['id']}/localizacao").text
-    for segredo in ["Estrada Secreta", "777", "Bairro Reservado", "13000000", "Portao azul",
+    for segredo in ["Estrada Secreta", "Lote-ZZ9", "Bairro Reservado", "13000000", "Portao azul",
                     "22.123456", "47.654321", str(end), "endereco"]:
         assert segredo not in corpo, segredo
     # nem o detalhe publico do anuncio
     detalhe = client.get(f"/api/anuncios/{anuncio['id']}").text
-    for segredo in ["Estrada Secreta", "777", "Bairro Reservado", "Portao azul", str(end), "enderecoRetirada"]:
+    for segredo in ["Estrada Secreta", "Lote-ZZ9", "Bairro Reservado", "Portao azul", str(end), "enderecoRetirada"]:
         assert segredo not in detalhe, segredo
 
 

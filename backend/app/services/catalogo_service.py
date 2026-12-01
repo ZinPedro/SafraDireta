@@ -99,6 +99,11 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         filtros.append("a.peso_total_kg <= %s")
         params.append(peso_max)
 
+    # Vitrine de um produtor (US-035): so os anuncios visiveis dele
+    if f.get("vendedor_id"):
+        filtros.append("a.vendedor_id = %s")
+        params.append(f["vendedor_id"])
+
     # Cláusula FROM / JOINs comuns
     de = """FROM safradireta.anuncio a
             JOIN safradireta.produto p ON p.id = a.produto_id

@@ -406,6 +406,24 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * O endereço de retirada (rua, número, CEP, referência, coordenada exata) nunca aparece, nem aqui nem no detalhe do anúncio.
 * O servidor não geocodifica: o mapa continua sendo montado no front a partir de `cidade` e `uf`.
 
+### Perfil público de outra conta (US-035)   [IMPLEMENTADO]
+
+`GET /api/perfis/{contaId}` é aberto a visitantes. Aceita Bearer opcional: token ausente ou inválido é tratado como visitante, sem erro.
+
+```json
+{"id": "...", "tipo": "PF", "nome": "...", "avatarUrl": null, "membroDesde": "...",
+ "vendedor": {"nomePropriedade": "...", "bio": "...", "cidade": "...", "uf": "SP", "categorias": ["Boi gordo"],
+              "possuiTransporte": true, "seloVerificado": false, "lotesAtivos": 3, "telefoneComercial": null},
+ "reputacao": {"media": null, "totalAvaliacoes": 0}, "avaliacoes": []}
+```
+
+* `vendedor` é `null` para quem não é vendedor habilitado, e também para vendedor suspenso ou banido (o perfil básico continua).
+* `telefoneComercial` só vem preenchido para quem está logado; visitante recebe `null`. Telefone de recuperação, e-mail, documentos, CAR, inscrição estadual, endereço e dados de verificação nunca aparecem.
+* `nome` e `avatarUrl` seguem a mesma regra do chat e do login. Conta inexistente, suspensa, encerrada ou administrativa dá 404.
+* `reputacao` e `avaliacoes` já estão no contrato, mas vêm vazios: ainda não existe tabela de avaliações.
+* O perfil não traz localização fixa da conta; a cidade e a UF são as da propriedade, quando vendedor.
+* Vitrine do produtor: `GET /api/anuncios?vendedorId=<id>` devolve só os lotes visíveis dele, com o mesmo formato e paginação do catálogo. O `id` do vendedor vem no detalhe do anúncio (`vendedor.id`) e na conversa.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -419,6 +437,7 @@ Quando o servidor cria notificações (na mesma transação do evento, sem repet
 * Sprint 4: US-030 (`POST /api/conversas/{id}/mensagens/anexos`, `GET /api/conversas/{id}/anexos/{arquivoId}/link`, `GET /api/anexos/{token}`).
 * Sprint 4: US-031 (`GET /api/notificacoes`, `GET /api/notificacoes/nao-lidas`, `POST /api/notificacoes/{id}/lida`, `POST /api/notificacoes/lidas`; avisos criados por chat, documentos e favoritos).
 * Sprint 4: US-033 (`GET /api/anuncios/{id}/localizacao`).
+* Sprint 4: US-035 (`GET /api/perfis/{contaId}`, filtro `vendedorId` em `GET /api/anuncios`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

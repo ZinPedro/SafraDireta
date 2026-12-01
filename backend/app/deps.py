@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import Connection
 
 from app.database import get_connection
-from app.errors import nao_autenticado, nao_encontrado, proibido
+from app.errors import ErroApp, nao_autenticado, nao_encontrado, proibido
 from app.security import hash_token
 
 # auto_error=False: quem decide a resposta de erro somos nos (formato padrao).
@@ -41,6 +41,19 @@ def conta_autenticada(
         raise proibido("Esta conta está suspensa ou encerrada.")
     return linha
 
+
+
+def conta_opcional(
+    credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema),
+    conn: Connection = Depends(get_connection),
+) -> dict | None:
+    """Rotas publicas que mostram um pouco mais para quem esta logado. Token ruim vira visitante."""
+    if credenciais is None:
+        return None
+    try:
+        return conta_autenticada(credenciais, conn)
+    except ErroApp:
+        return None
 
 
 def vendedor_habilitado(

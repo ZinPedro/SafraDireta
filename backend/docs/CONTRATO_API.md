@@ -338,6 +338,30 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 
 **Mudanca no detalhe publico (US019):** `GET /api/anuncios/{id}` agora traz `vendedor { id, nome, avatarUrl, nomePropriedade }`. O `id` e o da conta do vendedor, usado para iniciar conversa e abrir o perfil publico. Continua sem `vendedorId` solto e sem email ou telefone.
 
+### Enviar mensagem (US-029)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/mensagens`, corpo `{"id"?: uuid, "texto": string}`. Exige login e ser participante (senão 404).
+
+* Remetente = conta da sessão; destinatário = o outro participante. Qualquer `remetenteId` ou `conversaId` no corpo é ignorado.
+* Texto: aparado, 1 a 2000 caracteres (422 com `campos.texto`).
+* `id` opcional: reenviar o mesmo `id` com o mesmo conteúdo devolve a mensagem já gravada (200, sem duplicar mensagem nem notificação); mesmo `id` com outro conteúdo, conversa ou remetente dá 409.
+* Anúncio `VENDIDO` ou `CANCELADO`: envio 409, leitura continua liberada. `PAUSADO` aceita envio.
+* Cria a notificação `CHAT_MESSAGE` do destinatário na mesma transação: link `/negociacoes/{conversaId}`, `chave_evento = mensagem:{id}`, título com o nome do remetente e resumo curto do texto.
+* Resposta 201: `{id, conversaId, remetenteId, remetenteNome, remetenteAvatarUrl, texto, anexos: [], criadoEm, lida, lidaEm}`.
+
+`POST /api/anuncios/{id}/conversas` aceita agora corpo opcional `{"id"?, "texto"?}`. Com `texto`, abre a conversa e envia a primeira mensagem em uma transação só (201 se criou a conversa, 200 se já existia) e a resposta traz `mensagem`. Sem corpo, o comportamento da US-028 não muda.
+
+### Listar mensagens (US-029)   [IMPLEMENTADO]
+
+`GET /api/conversas/{id}/mensagens?limite=50&antes=<id>&depois=<id>`
+
+* Ordem cronológica (mais antiga primeiro). Sem cursor: as mais recentes. `antes` carrega histórico, `depois` busca novas (polling). Os dois juntos dão 422; cursor de outra conversa dá 404. `limite` de 1 a 100.
+* Resposta: `{itens, temMaisAntigas, temMaisRecentes}`. Listar não marca nada como lido.
+
+### Marcar como lidas (US-029)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/lidas` marca só as mensagens recebidas ainda não lidas (a primeira data de leitura é preservada). Resposta `{"marcadas": n}`. Ler mensagens e ler notificação são ações separadas.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -347,6 +371,7 @@ Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta,
 * US005 (autenticar e proteger): `login`, `logout`, `me`, dependencia `conta_autenticada`, limite de tentativas.
 * US008 (editar perfil): `GET` e `PATCH /api/perfil`, `PATCH /api/perfil/email`.
 * Sprint 4: US-028 (`POST /api/anuncios/{id}/conversas`, `GET /api/anuncios/{id}/conversa`, `GET /api/conversas`, `GET /api/conversas/{id}`).
+* Sprint 4: US-029 (`POST /api/conversas/{id}/mensagens`, `GET /api/conversas/{id}/mensagens`, `POST /api/conversas/{id}/lidas`, primeira mensagem opcional em `POST /api/anuncios/{id}/conversas`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

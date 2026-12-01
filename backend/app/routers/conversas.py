@@ -6,7 +6,8 @@ from psycopg import Connection
 
 from app.database import get_connection
 from app.deps import conta_autenticada
-from app.services import conversa_service
+from app.schemas.conversa import NovaMensagem
+from app.services import conversa_service, mensagem_service
 
 router = APIRouter(prefix="/api", tags=["Conversas"])
 
@@ -20,9 +21,16 @@ router = APIRouter(prefix="/api", tags=["Conversas"])
 def iniciar(
     anuncio_id: UUID,
     resposta: Response,
+    corpo: NovaMensagem | None = None,
     atual: dict = Depends(conta_autenticada),
     conn: Connection = Depends(get_connection),
 ):
+    if corpo is not None and (corpo.texto or "").strip():
+        conversa, mensagem, criada = mensagem_service.iniciar_e_enviar(
+            conn, atual, anuncio_id, corpo.texto, corpo.id
+        )
+        resposta.status_code = 201 if criada else 200
+        return {**conversa, "mensagem": mensagem}
     conversa, criada = conversa_service.iniciar(conn, atual, anuncio_id)
     resposta.status_code = 201 if criada else 200
     return conversa
@@ -66,3 +74,51 @@ def detalhe(
     conn: Connection = Depends(get_connection),
 ):
     return conversa_service.obter(conn, conversa_id, atual["conta_id"])
+
+
+@router.post(
+    "/conversas/{conversa_id}/mensagens",
+    status_code=201,
+    summary="Enviar mensagem (US-029)",
+    description="Remetente = conta da sessão. Reenvio com o mesmo `id` devolve a mensagem já gravada (200). "
+                "Anúncio vendido ou cancelado bloqueia o envio (409).",
+)
+def enviar(
+    conversa_id: UUID,
+    corpo: NovaMensagem,
+    resposta: Response,
+    atual: dict = Depends(conta_autenticada),
+    conn: Connection = Depends(get_connection),
+):
+    mensagem, criada = mensagem_service.enviar(conn, atual, conversa_id, corpo.texto, corpo.id)
+    resposta.status_code = 201 if criada else 200
+    return mensagem
+
+
+@router.get(
+    "/conversas/{conversa_id}/mensagens",
+    summary="Mensagens da conversa",
+    description="Ordem cronológica. Sem cursor: as mais recentes. `antes=<id>` carrega histórico, "
+                "`depois=<id>` busca novas (polling). Não marca nada como lido.",
+)
+def mensagens(
+    conversa_id: UUID,
+    limite: int = Query(50, ge=1, le=100),
+    antes: UUID | None = None,
+    depois: UUID | None = None,
+    atual: dict = Depends(conta_autenticada),
+    conn: Connection = Depends(get_connection),
+):
+    return mensagem_service.listar(conn, atual, conversa_id, limite, antes, depois)
+
+
+@router.post(
+    "/conversas/{conversa_id}/lidas",
+    summary="Marcar mensagens recebidas como lidas",
+)
+def lidas(
+    conversa_id: UUID,
+    atual: dict = Depends(conta_autenticada),
+    conn: Connection = Depends(get_connection),
+):
+    return mensagem_service.marcar_lidas(conn, atual, conversa_id)

@@ -28,6 +28,7 @@ def catalogo(
     precoMax: Decimal | None = Query(None, ge=0),
     pesoMin: Decimal | None = Query(None, ge=0),
     pesoMax: Decimal | None = Query(None, ge=0),
+    vendedorId: UUID | None = Query(None, description="Só os anúncios deste vendedor (vitrine do produtor, US-035)"),
     ordem: str = Query("recentes", description="Ordenação (US24)"),
     pagina: int = Query(1, ge=1),
     tamanho: int = Query(12, ge=1, le=50),
@@ -40,6 +41,7 @@ def catalogo(
         "preco_max": precoMax,
         "peso_min": pesoMin,
         "peso_max": pesoMax,
+        "vendedor_id": vendedorId,
         "ordem": ordem,
         "pagina": pagina,
         "tamanho": tamanho,
@@ -54,6 +56,16 @@ def catalogo(
 )
 def detalhe(anuncio_id: UUID, conn: Connection = Depends(get_connection)):
     return catalogo_service.detalhe_publico(conn, anuncio_id)
+
+
+@router.get(
+    "/anuncios/{anuncio_id}/localizacao",
+    summary="Localização aproximada do anúncio (US-033)",
+    description="Público. Só município, UF, região e, quando houver, um ponto com raio de incerteza "
+                "(mínimo 1 km). Nunca traz o endereço de retirada. Anúncio fora do ar dá 404.",
+)
+def localizacao(anuncio_id: UUID, conn: Connection = Depends(get_connection)):
+    return catalogo_service.localizacao_publica(conn, anuncio_id)
 
 
 @router.get(

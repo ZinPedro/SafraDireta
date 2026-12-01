@@ -1,6 +1,6 @@
-# Contrato da API SafraDireta, Sprints 1 e 2
+# Contrato da API SafraDireta, Sprints 1 a 4
 
-Versao: rascunho 0.7 (atualizada em 18/10/2026). Status: PROPOSTA para alinhar com Pedro (front) e Felipe (banco).
+Versao: rascunho 0.8 (atualizada em 01/12/2026). Status: PROPOSTA para alinhar com Pedro (front) e Felipe (banco).
 Itens marcados com [DECIDIR] dependem de resposta de alguem e podem mudar.
 Itens marcados com [IMPLEMENTADO] ja existem na branch `back`. Os itens de perfil, vendedor e cadastro PJ foram validados na mao (`/docs`); ainda faltam testes automaticos de integracao para eles.
 
@@ -307,6 +307,135 @@ Resposta: `{itens, pagina, tamanho, total}`. Cada item: `id`, `titulo`, `categor
 
 `GET /api/midias/{id}`, sem login. Devolve a foto ou o video (com o tipo correto) so se o anuncio estiver ATIVO. O front usa a `url` que vem na capa e nas midias.
 
+## 6A. Chat, notificacoes, perfil publico e administrador (Sprint 4)
+
+Todas as rotas desta secao exigem login, exceto onde estiver escrito "sem login". Os ids sao UUID reais do banco: os ids de mock do navegador (`chat_...`, `notif_...`) nao funcionam, e o conteudo do localStorage nao e importado.
+
+### Iniciar conversa (US-028)   [IMPLEMENTADO]
+
+`POST /api/anuncios/{anuncioId}/conversas`, sem corpo. O comprador e a conta do token e o vendedor e o dono do anuncio; qualquer `compradorId` ou `vendedorId` enviado e ignorado.
+* 201 quando cria. 200 quando a conversa desse par anuncio/comprador ja existia (devolve a mesma, nunca duplica, mesmo com duas requisicoes juntas).
+* 403: o vendedor tentando conversar no proprio anuncio, ou conta ADMIN.
+* 404: anuncio inexistente, nao ATIVO/LIBERADO ou de vendedor com conta nao ATIVA. Quem ja tem conversa continua recebendo a existente mesmo se o anuncio sair do ar.
+
+`GET /api/anuncios/{anuncioId}/conversa`: a conversa que o usuario logado ja tem como comprador nesse anuncio. 404 se ainda nao existe. Serve de ponto de entrada no detalhe do anuncio (abrir a existente ou mostrar a tela de primeira mensagem).
+
+`GET /api/conversas?pagina=1&tamanho=20` (tamanho de 1 a 50): conversas em que a conta e comprador ou vendedor, da atividade mais recente para a mais antiga. Resposta `{itens, pagina, tamanho, total}`.
+
+`GET /api/conversas/{conversaId}`: so participantes. Quem nao participa recebe 404, igual a conversa inexistente.
+
+Formato da conversa:
+```
+{ id, meuPapel: "COMPRADOR" | "VENDEDOR",
+  anuncio: { id, titulo, precoTotal, categoria: "ANIMAL"|"GRAOS", cidade, uf, estadoComercial, imagemUrl },
+  comprador: { id, nome, avatarUrl },
+  vendedor: { id, nome, avatarUrl, nomePropriedade },
+  criadoEm, atualizadoEm,
+  ultimaMensagem: null | { id, texto (ate 140 caracteres), remetenteId, temAnexo, criadoEm },
+  naoLidas: numero de mensagens recebidas ainda nao lidas }
+```
+Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta, nada e copiado para a conversa. `imagemUrl` so abre enquanto o anuncio estiver ATIVO.
+
+**Mudanca no detalhe publico (US019):** `GET /api/anuncios/{id}` agora traz `vendedor { id, nome, avatarUrl, nomePropriedade }`. O `id` e o da conta do vendedor, usado para iniciar conversa e abrir o perfil publico. Continua sem `vendedorId` solto e sem email ou telefone.
+
+### Enviar mensagem (US-029)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/mensagens`, corpo `{"id"?: uuid, "texto": string}`. Exige login e ser participante (senão 404).
+
+* Remetente = conta da sessão; destinatário = o outro participante. Qualquer `remetenteId` ou `conversaId` no corpo é ignorado.
+* Texto: aparado, 1 a 2000 caracteres (422 com `campos.texto`).
+* `id` opcional: reenviar o mesmo `id` com o mesmo conteúdo devolve a mensagem já gravada (200, sem duplicar mensagem nem notificação); mesmo `id` com outro conteúdo, conversa ou remetente dá 409.
+* Anúncio `VENDIDO` ou `CANCELADO`: envio 409, leitura continua liberada. `PAUSADO` aceita envio.
+* Cria a notificação `CHAT_MESSAGE` do destinatário na mesma transação: link `/negociacoes/{conversaId}`, `chave_evento = mensagem:{id}`, título com o nome do remetente e resumo curto do texto.
+* Resposta 201: `{id, conversaId, remetenteId, remetenteNome, remetenteAvatarUrl, texto, anexos: [], criadoEm, lida, lidaEm}`.
+
+`POST /api/anuncios/{id}/conversas` aceita agora corpo opcional `{"id"?, "texto"?}`. Com `texto`, abre a conversa e envia a primeira mensagem em uma transação só (201 se criou a conversa, 200 se já existia) e a resposta traz `mensagem`. Sem corpo, o comportamento da US-028 não muda.
+
+### Listar mensagens (US-029)   [IMPLEMENTADO]
+
+`GET /api/conversas/{id}/mensagens?limite=50&antes=<id>&depois=<id>`
+
+* Ordem cronológica (mais antiga primeiro). Sem cursor: as mais recentes. `antes` carrega histórico, `depois` busca novas (polling). Os dois juntos dão 422; cursor de outra conversa dá 404. `limite` de 1 a 100.
+* Resposta: `{itens, temMaisAntigas, temMaisRecentes}`. Listar não marca nada como lido.
+
+### Marcar como lidas (US-029)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/lidas` marca só as mensagens recebidas ainda não lidas (a primeira data de leitura é preservada). Resposta `{"marcadas": n}`. Ler mensagens e ler notificação são ações separadas.
+
+### Anexos no chat (US-030)   [IMPLEMENTADO]
+
+`POST /api/conversas/{id}/mensagens/anexos` (multipart). Campos: `arquivos` (1 a 5), `texto` opcional, `id` opcional (idempotência, igual à US-029). Com anexo o texto pode ficar vazio.
+
+* Aceita imagem JPEG, PNG, WEBP e PDF, até 10 MB cada. O tipo vem do conteúdo real do arquivo; extensão e Content-Type enviados não valem. Inválido, vazio, corrompido ou grande dá 422 e nada é gravado.
+* Mesmas regras de acesso da mensagem: só participante (404), anúncio VENDIDO/CANCELADO dá 409. Se algo falha, mensagem, registros e arquivos físicos são desfeitos juntos.
+* Reenvio com o mesmo `id`, texto e arquivos devolve a mensagem (200); com outro conteúdo, 409.
+* Resposta e itens de `GET .../mensagens` trazem `anexos: [{id, nomeOriginal, mimeType, tamanhoBytes, tipo: "IMAGEM"|"DOCUMENTO"}]`. Sem URL fixa.
+* A notificação do destinatário avisa que chegou anexo, sem expor nome do arquivo.
+
+`GET /api/conversas/{id}/anexos/{arquivoId}/link` (login, só participantes) devolve `{url, expiraEm, validadeSegundos: 300}`. A `url` (`/api/anexos/{token}`) abre sem Authorization, serve para `<img src>` ou nova aba, expira em 5 minutos e é assinada: link expirado, adulterado ou de arquivo removido responde sempre 404. Peça um link novo quando for abrir o anexo. Em produção defina `ANEXO_SECRET` no ambiente.
+
+### Notificações e pendências (US-031)   [IMPLEMENTADO]
+
+Todas exigem login e só enxergam a própria conta. Notificação de outra conta dá 404.
+
+* `GET /api/notificacoes?filtro=TODAS|NAO_LIDAS|NEGOCIACOES|LOTES_DOCUMENTOS&pagina=1&tamanho=20` (tamanho 1 a 50). Mais recentes primeiro. `NEGOCIACOES` = mensagens; `LOTES_DOCUMENTOS` = documentos e favoritos. Resposta: `{itens, pagina, tamanho, total, naoLidas}`, onde `naoLidas` é o total geral da conta, não depende do filtro.
+* Item: `{id, tipo, titulo, mensagem, linkDestino, lida, lidaEm, criadoEm}`. Tipos: `CHAT_MESSAGE`, `DOCUMENT_REQUEST`, `DOCUMENT_APPROVED`, `DOCUMENT_REJECTED`, `FAVORITE_CLOSED`, `FAVORITE_PAUSED`.
+* `GET /api/notificacoes/nao-lidas` devolve `{naoLidas}` (selo do sino, leve para polling).
+* `POST /api/notificacoes/{id}/lida` marca uma (200 com a notificação e `naoLidas`). Repetir não muda a data da primeira leitura.
+* `POST /api/notificacoes/lidas` marca todas: `{marcadas, naoLidas: 0}`.
+* `linkDestino` é sempre rota interna do app (pode ter `?consulta` e `#âncora`) e serve só para navegar: abrir o link não dá acesso ao recurso. Ler a notificação não marca mensagens do chat como lidas.
+
+Quando o servidor cria notificações (na mesma transação do evento, sem repetir):
+
+* Nova mensagem no chat: avisa o outro participante, link `/negociacoes/{conversaId}`.
+* Solicitação de documentos: avisa o vendedor (`DOCUMENT_REQUEST`, link `/anuncios/{id}#heading-documentacao`).
+* Vendedor aprova ou recusa: avisa o comprador (`DOCUMENT_APPROVED` ou `DOCUMENT_REJECTED`).
+* Anúncio pausado, vendido ou cancelado: avisa quem favoritou (`FAVORITE_PAUSED` ou `FAVORITE_CLOSED`, link `/favoritos`), exceto o dono. Reativar não avisa.
+
+### Localização aproximada do anúncio (US-033)   [IMPLEMENTADO]
+
+`GET /api/anuncios/{id}/localizacao` (público, sem login). Anúncio pausado, encerrado, bloqueado ou inexistente dá 404.
+
+```json
+{"anuncioId": "...", "cidade": "Campinas", "uf": "SP", "regiaoAproximada": "Polo de Campinas",
+ "aproximada": true, "coordenadas": null}
+```
+
+* Só município, UF e região. `coordenadas` vem `null` quando não há ponto publicado; quando há, vem `{latitude, longitude, precisaoMetros}`.
+* Um ponto só é publicado se o raio de incerteza for de 1000 m ou mais; pontos mais precisos são omitidos para não identificar a propriedade.
+* O endereço de retirada (rua, número, CEP, referência, coordenada exata) nunca aparece, nem aqui nem no detalhe do anúncio.
+* O servidor não geocodifica: o mapa continua sendo montado no front a partir de `cidade` e `uf`.
+
+### Perfil público de outra conta (US-035)   [IMPLEMENTADO]
+
+`GET /api/perfis/{contaId}` é aberto a visitantes. Aceita Bearer opcional: token ausente ou inválido é tratado como visitante, sem erro.
+
+```json
+{"id": "...", "tipo": "PF", "nome": "...", "avatarUrl": null, "membroDesde": "...",
+ "vendedor": {"nomePropriedade": "...", "bio": "...", "cidade": "...", "uf": "SP", "categorias": ["Boi gordo"],
+              "possuiTransporte": true, "seloVerificado": false, "lotesAtivos": 3, "telefoneComercial": null},
+ "reputacao": {"media": null, "totalAvaliacoes": 0}, "avaliacoes": []}
+```
+
+* `vendedor` é `null` para quem não é vendedor habilitado, e também para vendedor suspenso ou banido (o perfil básico continua).
+* `telefoneComercial` só vem preenchido para quem está logado; visitante recebe `null`. Telefone de recuperação, e-mail, documentos, CAR, inscrição estadual, endereço e dados de verificação nunca aparecem.
+* `nome` e `avatarUrl` seguem a mesma regra do chat e do login. Conta inexistente, suspensa, encerrada ou administrativa dá 404.
+* `reputacao` e `avaliacoes` já estão no contrato, mas vêm vazios: ainda não existe tabela de avaliações.
+* O perfil não traz localização fixa da conta; a cidade e a UF são as da propriedade, quando vendedor.
+* Vitrine do produtor: `GET /api/anuncios?vendedorId=<id>` devolve só os lotes visíveis dele, com o mesmo formato e paginação do catálogo. O `id` do vendedor vem no detalhe do anúncio (`vendedor.id`) e na conversa.
+
+### Ficha de contas para moderação (US-044)   [IMPLEMENTADO]
+
+Só contas administrativas (sem token 401, conta comum 403). Exige a migration `13_sprint4_admin_permissoes.sql`.
+
+* `GET /api/admin/produtores?busca=&estado=HABILITADO|SUSPENSO|BANIDO&revisado=true|false&pagina=1&tamanho=20` lista contas com habilitação de vendedor (PF e PJ), mais recentes primeiro. Busca por nome, propriedade ou e-mail. Item: `{id, tipoDocumento: "CPF"|"CNPJ", nome, farmName, documento (mascarado), cidade, uf, dataEntrada, estado, revisadoPeloAdmin}`.
+* `GET /api/admin/produtores/{contaId}` devolve a ficha completa com os nomes de campo da ficha do front: `id, tipoDocumento, isPJ, nome, documento, email, telefone, avatarUrl, dataEntrada, estado, motivoPunicao, suspensoAte, banidoEm, revisadoPeloAdmin, auditadoEm, auditadoPor, observacoesAuditoria, farmName, bio, endereco {cep, logradouro, numero, complemento, bairro, cidade, uf}, hasOwnTransport, seloVerificado, categories, totalAnuncios, anunciosAtivos, anunciosPausados, anunciosBloqueados, representante {nome, cpf, vinculo} (só PJ), documentos [{id, tipo, status, motivoRecusa, enviadoEm, atualizadoEm, novaVersao}], historicoPunicoes [{id, tipo, motivo, prazoDias, suspensoAte, data, autor}]`.
+* `PATCH /api/admin/produtores/{contaId}/auditoria` com `{revisado: bool, observacoes?: string (até 2000)}` registra a revisão interna (quem e quando). Devolve `{revisadoPeloAdmin, auditadoEm, auditadoPor, observacoesAuditoria}`.
+* `estado` é derivado: `BANIDO` se banida; `SUSPENSO` se a conta está suspensa ou dentro do prazo de suspensão; senão `HABILITADO`.
+* A lista mascara o documento; o dado completo só vem na ficha. Cada consulta de ficha e cada revisão gravam um evento de auditoria (`ADMIN_CONSULTA_FICHA`, `ADMIN_AUDITORIA_CONTA`). A ficha nunca traz hash de senha, PIN, token nem o telefone de recuperação.
+* Conta que não é produtor (sem habilitação), administrativa ou inexistente dá 404.
+* Os erros destas rotas seguem o formato padrão `{erro: {codigo, mensagem, campos}}`.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -315,6 +444,13 @@ Resposta: `{itens, pagina, tamanho, total}`. Cada item: `id`, `titulo`, `categor
 * US004 (cadastrar-se como vendedor): `POST` e `GET /api/vendedor/habilitacao`, `POST /api/arquivos`, estados da verificacao e da habilitacao.
 * US005 (autenticar e proteger): `login`, `logout`, `me`, dependencia `conta_autenticada`, limite de tentativas.
 * US008 (editar perfil): `GET` e `PATCH /api/perfil`, `PATCH /api/perfil/email`.
+* Sprint 4: US-028 (`POST /api/anuncios/{id}/conversas`, `GET /api/anuncios/{id}/conversa`, `GET /api/conversas`, `GET /api/conversas/{id}`).
+* Sprint 4: US-029 (`POST /api/conversas/{id}/mensagens`, `GET /api/conversas/{id}/mensagens`, `POST /api/conversas/{id}/lidas`, primeira mensagem opcional em `POST /api/anuncios/{id}/conversas`).
+* Sprint 4: US-030 (`POST /api/conversas/{id}/mensagens/anexos`, `GET /api/conversas/{id}/anexos/{arquivoId}/link`, `GET /api/anexos/{token}`).
+* Sprint 4: US-031 (`GET /api/notificacoes`, `GET /api/notificacoes/nao-lidas`, `POST /api/notificacoes/{id}/lida`, `POST /api/notificacoes/lidas`; avisos criados por chat, documentos e favoritos).
+* Sprint 4: US-033 (`GET /api/anuncios/{id}/localizacao`).
+* Sprint 4: US-035 (`GET /api/perfis/{contaId}`, filtro `vendedorId` em `GET /api/anuncios`).
+* Sprint 4: US-044 (`GET /api/admin/produtores`, `GET /api/admin/produtores/{contaId}`, `PATCH /api/admin/produtores/{contaId}/auditoria`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

@@ -2,6 +2,8 @@ import { getSession, saveSession, updateSession } from "../../context/session";
 import type { MarketplaceAd } from "../ads/ads.types";
 import { obterTodosAnunciosRaw, salvarTodosAnunciosRaw } from "../ads/adsStorage";
 import { obterMidiasDoIndexedDB } from "../ads/adsMediaStorage";
+import { deliberarDenunciasAnuncio } from "../ads/adReportsStorage";
+import type { AdReport } from "../ads/adReportsStorage";
 import { homologarTrocaRepresentanteDocsNoIndexedDB } from "../corporate-registration/corporateDocsStorage";
 import {
   loginAdminApi,
@@ -1365,6 +1367,101 @@ export function bloquearAnuncioDefinitivo(anuncioId: string, motivo: string): Ma
   );
   salvarTodosAnunciosRaw(atualizados);
   return atualizados;
+}
+
+export function moderarAnuncioDenunciadoAdmin(params: {
+  anuncioId: string;
+  decisao: "PROCEDENTE" | "IMPROCEDENTE";
+  acaoAnuncio?: "PAUSAR" | "BLOQUEAR";
+  motivo: string;
+  operador?: string;
+}): {
+  anuncios: MarketplaceAd[];
+  afetadas: AdReport[];
+} {
+  const { anuncioId, decisao, acaoAnuncio, motivo, operador } = params;
+  const motivoLimpo = motivo.trim();
+
+  if (motivoLimpo.length < 5) {
+    throw new Error("Informe uma justificativa formal com pelo menos 5 caracteres.");
+  }
+
+  const session = getSession();
+  const autor =
+    operador?.trim() ||
+    session?.conta?.nome ||
+    "Auditor de Governança SafraDireta";
+
+  if (decisao === "PROCEDENTE") {
+    if (!acaoAnuncio) {
+      throw new Error("Selecione a ação sobre o anúncio (Pausar ou Bloquear).");
+    }
+
+    const anuncios =
+      acaoAnuncio === "BLOQUEAR"
+        ? bloquearAnuncioDefinitivo(anuncioId, motivoLimpo)
+        : pausarAnuncioModeracao(anuncioId, motivoLimpo);
+
+    const { afetadas } = deliberarDenunciasAnuncio({
+      anuncioId,
+      decisao: "PROCEDENTE",
+      motivo: motivoLimpo,
+      operador: autor,
+    });
+
+    const anuncioAlvo = anuncios.find((a) => a.id === anuncioId);
+    const vendedorId = anuncioAlvo?.vendedorId || afetadas[0]?.vendedorId;
+    const tituloAnuncio = anuncioAlvo?.titulo || afetadas[0]?.anuncioTitulo || "Lote no SafraDireta";
+
+    if (vendedorId) {
+      const acaoTexto =
+        acaoAnuncio === "BLOQUEAR"
+          ? "foi bloqueado definitivamente pela moderação"
+          : "foi pausado para correção pela moderação";
+      criarNotificacao({
+        usuarioId: vendedorId,
+        tipo: "AD_MODERATED",
+        titulo:
+          acaoAnuncio === "BLOQUEAR"
+            ? "Anúncio bloqueado pela moderação"
+            : "Anúncio pausado para correção",
+        mensagem: `O lote "${tituloAnuncio}" ${acaoTexto}. Motivo: ${motivoLimpo}`,
+        linkDestino: `/anuncios/${anuncioId}`,
+      });
+    }
+
+    const denunciantesUnicos = Array.from(
+      new Set(afetadas.map((d) => d.denuncianteId).filter(Boolean))
+    );
+    for (const denuncianteId of denunciantesUnicos) {
+      const protocolos = afetadas
+        .filter((d) => d.denuncianteId === denuncianteId)
+        .map((d) => d.protocolo)
+        .join(", ");
+      criarNotificacao({
+        usuarioId: denuncianteId,
+        tipo: "REPORT_RESOLVED",
+        titulo: "Sua denúncia foi analisada pela Governança",
+        mensagem: `O protocolo ${protocolos} referente ao lote "${tituloAnuncio}" foi julgado procedente e as providências cabíveis foram aplicadas.`,
+        linkDestino: "/notificacoes",
+      });
+    }
+
+    return { anuncios, afetadas };
+  }
+
+  // IMPROCEDENTE: mantém anúncio intacto e não envia notificações
+  const { afetadas } = deliberarDenunciasAnuncio({
+    anuncioId,
+    decisao: "IMPROCEDENTE",
+    motivo: motivoLimpo,
+    operador: autor,
+  });
+
+  return {
+    anuncios: listarTodosAnunciosAdmin(),
+    afetadas,
+  };
 }
 
 // ---------------------------------------------------------------------------

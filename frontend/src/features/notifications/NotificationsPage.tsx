@@ -99,7 +99,9 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
         notif.tipo === "DOCUMENT_REJECTED" ||
         notif.tipo === "FAVORITE_CLOSED" ||
         notif.tipo === "FAVORITE_PAUSED" ||
-        notif.tipo === "VERIFIED_BADGE_GRANTED"
+        notif.tipo === "VERIFIED_BADGE_GRANTED" ||
+        notif.tipo === "AD_MODERATED" ||
+        notif.tipo === "REPORT_RESOLVED"
       );
     }
     return true;

@@ -2261,5 +2261,189 @@
   line-height: 1.4;
 }
 
+/* ==========================================================================
+   US-038: Aba de Moderação de Anúncios Denunciados
+   ========================================================================== */
+.admin-reports-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
 
+.admin-report-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.15rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.admin-report-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.admin-report-card__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.5rem;
+}
+
+.admin-report-card__title {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.admin-report-card__meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.admin-report-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.admin-report-card__categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.admin-report-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.65rem;
+  border-top: 1px solid #f1f5f9;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.admin-report-modal {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.admin-report-modal__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 1rem;
+}
+
+.admin-report-protocols h4,
+.admin-report-deliberation h4 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  color: #1e293b;
+}
+
+.admin-report-protocols__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 1rem;
+}
+
+.admin-report-protocol-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.8rem 0.95rem;
+  background: #f8fafc;
+}
+
+.admin-report-protocol-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.admin-report-protocol-item__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.admin-report-protocol-item__reporter {
+  margin: 0 0 0.25rem;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.admin-report-protocol-item__desc {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #1e293b;
+  line-height: 1.45;
+}
+
+.admin-report-protocol-item__decision {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 0.8rem;
+  color: #334155;
+}
+
+.admin-report-deliberation {
+  background: #fafcf9;
+  border: 1px solid #dce5de;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.admin-report-deliberation--closed {
+  text-align: center;
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.admin-report-deliberation textarea {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  margin-top: 0.35rem;
+}
+
+.admin-report-deliberation__error {
+  margin: 0.5rem 0 0;
+  color: #b91c1c;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.admin-report-deliberation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
 

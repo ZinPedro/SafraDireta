@@ -43,6 +43,9 @@ import type { PublicProducerProfile } from "./adsStorage";
 import { ViewAdDocumentModal } from "./ViewAdDocumentModal";
 import { RequestAdAccessModal } from "./RequestAdAccessModal";
 import { CloseAdModal } from "./CloseAdModal";
+import { ReportAdModal } from "./ReportAdModal";
+import { obterDenunciaAtivaUsuarioNoAnuncio } from "./adReportsStorage";
+import type { AdReport } from "./adReportsStorage";
 import {
   alternarFavoritoStorage,
   verificarIsFavorito,
@@ -122,6 +125,58 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
       return;
     }
     navigate(routes.chatAd(anuncio.id));
+  }
+
+  // Estados e fluxos de Denúncia de Anúncio (US-037)
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const reportKey = `${session?.conta?.id ?? ""}:${id ?? ""}`;
+  const [prevReportKey, setPrevReportKey] = useState(reportKey);
+  const [activeUserReport, setActiveUserReport] = useState<AdReport | null>(() =>
+    session?.conta?.id && id ? obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id) : null
+  );
+
+  if (reportKey !== prevReportKey) {
+    setPrevReportKey(reportKey);
+    setActiveUserReport(
+      session?.conta?.id && id ? obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id) : null
+    );
+  }
+
+  useEffect(() => {
+    const syncReport = () => {
+      if (session?.conta?.id && id) {
+        setActiveUserReport(obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id));
+      } else {
+        setActiveUserReport(null);
+      }
+    };
+    window.addEventListener("safra:ad-reports-updated", syncReport);
+    return () => window.removeEventListener("safra:ad-reports-updated", syncReport);
+  }, [session?.conta?.id, id]);
+
+  useEffect(() => {
+    if (!session?.conta?.id || !id || !anuncio) return;
+    const pendingReportId = sessionStorage.getItem("safra_pending_report");
+    if (pendingReportId && pendingReportId === id) {
+      sessionStorage.removeItem("safra_pending_report");
+      const isSellerOwner = anuncio.vendedorId === session.conta.id;
+      const existing = obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id);
+      if (!isSellerOwner && anuncio.status === "ATIVO" && !existing) {
+        queueMicrotask(() => {
+          setIsReportModalOpen(true);
+        });
+      }
+    }
+  }, [session, id, anuncio]);
+
+  function handleAbrirDenuncia() {
+    if (!anuncio || anuncio.status !== "ATIVO") return;
+    if (!session) {
+      sessionStorage.setItem("safra_pending_report", anuncio.id);
+      onOpenDialog?.("login");
+      return;
+    }
+    setIsReportModalOpen(true);
   }
 
   useEffect(() => {
@@ -1370,6 +1425,43 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                 )}
               </section>
             )}
+
+            {/* Ação de Governança / Denunciar Lote (US-037) - Final da página após os arquivos */}
+            {!isOwner && (
+              <div className="ad-report-footer-wrap">
+                {anuncio.status === "ATIVO" ? (
+                  activeUserReport ? (
+                    <div className="ad-report-status-box" role="status">
+                      <Icon name="shield" />
+                      <span>
+                        Denúncia registrada (<strong>{activeUserReport.protocolo}</strong>) — em análise pela moderação.
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ad-report-trigger-btn"
+                      onClick={handleAbrirDenuncia}
+                    >
+                      <Icon name="flag" />
+                      <span>Denunciar lote</span>
+                    </button>
+                  )
+                ) : (
+                  <p className="ad-report-support-note">
+                    Precisa reportar algum problema com este lote inativo?{" "}
+                    <button
+                      type="button"
+                      className="ad-report-support-link"
+                      onClick={() => onOpenDialog?.("contact")}
+                    >
+                      Entre em contato com o suporte
+                    </button>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Coluna Direita: Preço, Produtor e Ação Comercial */}
@@ -1980,6 +2072,22 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
           onClose={() => setIsCloseModalOpen(false)}
           anuncio={anuncio}
           onConfirm={handleConfirmarEncerramento}
+        />
+      )}
+
+      {/* Modal de Denúncia de Anúncio (US-037) */}
+      {isReportModalOpen && anuncio && session && (
+        <ReportAdModal
+          anuncio={anuncio}
+          denuncianteId={session.conta.id}
+          denuncianteNome={session.conta.nome}
+          onClose={() => setIsReportModalOpen(false)}
+          onSuccess={(denuncia) => {
+            setActiveUserReport(denuncia);
+            setActiveToast(
+              `Denúncia registrada com sucesso (Protocolo ${denuncia.protocolo}). Nossa equipe de Governança analisará o caso.`
+            );
+          }}
         />
       )}
     </div>

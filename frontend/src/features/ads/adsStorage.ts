@@ -111,6 +111,7 @@ export interface PublicProducerProfile {
   publicPhone: string;
   categories: string[];
   hasOwnTransport: boolean;
+  transport?: "own" | "buyer";
   hasVerifiedBadge: boolean;
   seloVerificado: boolean;
   bannerUrl?: string;
@@ -787,6 +788,7 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
             ? apiPerfil.vendedor.categorias
             : parsedLocal?.seller?.categories || [],
         hasOwnTransport: Boolean(apiPerfil.vendedor?.possuiTransporte),
+        transport: apiPerfil.vendedor?.possuiTransporte ? "own" : "buyer",
         hasVerifiedBadge,
         seloVerificado: hasVerifiedBadge,
       };
@@ -876,7 +878,20 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
             : anuncioVendedor?.categoria === "GRAOS"
             ? ["Grãos e Café"]
             : ["Boi Gordo"],
-        hasOwnTransport: Boolean(parsed?.seller?.hasOwnTransport ?? anuncioVendedor),
+        hasOwnTransport:
+          parsed?.seller?.transport !== undefined
+            ? parsed.seller.transport === "own"
+            : Boolean(parsed?.seller?.hasOwnTransport ?? anuncioVendedor),
+        transport:
+          parsed?.seller?.transport === "own" || parsed?.seller?.transport === "buyer"
+            ? parsed.seller.transport
+            : parsed?.seller?.hasOwnTransport !== undefined
+            ? parsed.seller.hasOwnTransport
+              ? "own"
+              : "buyer"
+            : anuncioVendedor
+            ? "own"
+            : "buyer",
         hasVerifiedBadge,
         seloVerificado: hasVerifiedBadge,
       };
@@ -912,6 +927,7 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
       publicPhone: isCurrentUser && session?.conta.telefone ? session.conta.telefone : "",
       categories: anuncioVendedor.categoria === "GRAOS" ? ["Grãos e Café"] : ["Boi Gordo"],
       hasOwnTransport: true,
+      transport: "own",
       hasVerifiedBadge,
       seloVerificado: hasVerifiedBadge,
     };

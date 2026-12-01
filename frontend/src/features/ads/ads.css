@@ -7726,3 +7726,318 @@
   margin-left: 0.2rem;
 }
 
+/* ==========================================================================
+   US-041 — Simulador de Frete SafraLog & Destaque Transporte Próprio
+   ========================================================================== */
+
+.ad-own-transport-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f2f8f1 0%, #e6f4e6 100%);
+  border: 1px solid #86efac;
+  margin-top: 0.5rem;
+}
+
+.ad-own-transport-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 280px;
+}
+
+.ad-own-transport-card__badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #166534;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ad-own-transport-card__info strong {
+  font-size: 0.96rem;
+  color: #14532d;
+}
+
+.ad-own-transport-card__info p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #166534;
+  line-height: 1.45;
+}
+
+.ad-own-transport-card__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+.ad-freight-simulator {
+  margin-top: 0.75rem;
+  padding: 1.25rem;
+  border-radius: 14px;
+  border: 1px solid rgba(44, 26, 14, 0.12);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ad-freight-simulator__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ad-freight-simulator__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-earth-900, #2c1a0e);
+}
+
+.ad-freight-simulator__subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.ad-freight-platform-fee {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.ad-freight-platform-fee strong {
+  color: #166534;
+}
+
+.ad-freight-modality-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+@media (max-width: 640px) {
+  .ad-freight-modality-tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ad-freight-modality-btn {
+  text-align: left;
+  padding: 0.75rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  transition: all 0.15s ease;
+}
+
+.ad-freight-modality-btn:hover {
+  border-color: #245e2e;
+  background: #f2f8f1;
+}
+
+.ad-freight-modality-btn--active {
+  border-color: #245e2e;
+  background: #f2f8f1;
+  box-shadow: 0 0 0 2px rgba(36, 94, 46, 0.15);
+}
+
+.ad-freight-modality-btn__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.ad-freight-modality-btn__desc {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.ad-freight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ad-freight-profile-shortcut {
+  display: flex;
+  align-items: center;
+}
+
+.ad-freight-inputs-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(220px, 1.4fr);
+  gap: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .ad-freight-inputs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ad-freight-placeholder {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  font-size: 0.86rem;
+}
+
+.ad-freight-result {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.ad-freight-result__summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ad-freight-result__label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ad-freight-result__total {
+  display: block;
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #14532d;
+  line-height: 1.2;
+  margin-top: 0.15rem;
+}
+
+.ad-freight-result__unit-impact {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.84rem;
+  color: #334155;
+}
+
+.ad-freight-result__route-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.ad-freight-result__route-badge strong {
+  color: #0f172a;
+}
+
+.ad-freight-result__details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.75rem;
+}
+
+.ad-freight-result__details div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ad-freight-result__details dt {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.ad-freight-result__details dd {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.ad-freight-result__saved-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #166534;
+  font-weight: 600;
+}
+
+.ad-freight-result__saved-note svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ad-freight-fob-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.ad-freight-fob-box strong {
+  display: block;
+  font-size: 0.95rem;
+  color: #0f172a;
+  margin-bottom: 0.25rem;
+}
+
+.ad-freight-fob-box p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.ad-freight-fob-box__price {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #166534;
+}
+
+

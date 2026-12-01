@@ -1,6 +1,6 @@
-# Contrato da API SafraDireta, Sprints 1 e 2
+# Contrato da API SafraDireta, Sprints 1 a 4
 
-Versao: rascunho 0.7 (atualizada em 18/10/2026). Status: PROPOSTA para alinhar com Pedro (front) e Felipe (banco).
+Versao: rascunho 0.8 (atualizada em 01/12/2026). Status: PROPOSTA para alinhar com Pedro (front) e Felipe (banco).
 Itens marcados com [DECIDIR] dependem de resposta de alguem e podem mudar.
 Itens marcados com [IMPLEMENTADO] ja existem na branch `back`. Os itens de perfil, vendedor e cadastro PJ foram validados na mao (`/docs`); ainda faltam testes automaticos de integracao para eles.
 
@@ -307,6 +307,37 @@ Resposta: `{itens, pagina, tamanho, total}`. Cada item: `id`, `titulo`, `categor
 
 `GET /api/midias/{id}`, sem login. Devolve a foto ou o video (com o tipo correto) so se o anuncio estiver ATIVO. O front usa a `url` que vem na capa e nas midias.
 
+## 6A. Chat, notificacoes, perfil publico e administrador (Sprint 4)
+
+Todas as rotas desta secao exigem login, exceto onde estiver escrito "sem login". Os ids sao UUID reais do banco: os ids de mock do navegador (`chat_...`, `notif_...`) nao funcionam, e o conteudo do localStorage nao e importado.
+
+### Iniciar conversa (US-028)   [IMPLEMENTADO]
+
+`POST /api/anuncios/{anuncioId}/conversas`, sem corpo. O comprador e a conta do token e o vendedor e o dono do anuncio; qualquer `compradorId` ou `vendedorId` enviado e ignorado.
+* 201 quando cria. 200 quando a conversa desse par anuncio/comprador ja existia (devolve a mesma, nunca duplica, mesmo com duas requisicoes juntas).
+* 403: o vendedor tentando conversar no proprio anuncio, ou conta ADMIN.
+* 404: anuncio inexistente, nao ATIVO/LIBERADO ou de vendedor com conta nao ATIVA. Quem ja tem conversa continua recebendo a existente mesmo se o anuncio sair do ar.
+
+`GET /api/anuncios/{anuncioId}/conversa`: a conversa que o usuario logado ja tem como comprador nesse anuncio. 404 se ainda nao existe. Serve de ponto de entrada no detalhe do anuncio (abrir a existente ou mostrar a tela de primeira mensagem).
+
+`GET /api/conversas?pagina=1&tamanho=20` (tamanho de 1 a 50): conversas em que a conta e comprador ou vendedor, da atividade mais recente para a mais antiga. Resposta `{itens, pagina, tamanho, total}`.
+
+`GET /api/conversas/{conversaId}`: so participantes. Quem nao participa recebe 404, igual a conversa inexistente.
+
+Formato da conversa:
+```
+{ id, meuPapel: "COMPRADOR" | "VENDEDOR",
+  anuncio: { id, titulo, precoTotal, categoria: "ANIMAL"|"GRAOS", cidade, uf, estadoComercial, imagemUrl },
+  comprador: { id, nome, avatarUrl },
+  vendedor: { id, nome, avatarUrl, nomePropriedade },
+  criadoEm, atualizadoEm,
+  ultimaMensagem: null | { id, texto (ate 140 caracteres), remetenteId, temAnexo, criadoEm },
+  naoLidas: numero de mensagens recebidas ainda nao lidas }
+```
+Titulo, preco, imagem e nomes sao lidos do anuncio e das contas a cada consulta, nada e copiado para a conversa. `imagemUrl` so abre enquanto o anuncio estiver ATIVO.
+
+**Mudanca no detalhe publico (US019):** `GET /api/anuncios/{id}` agora traz `vendedor { id, nome, avatarUrl, nomePropriedade }`. O `id` e o da conta do vendedor, usado para iniciar conversa e abrir o perfil publico. Continua sem `vendedorId` solto e sem email ou telefone.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -315,6 +346,7 @@ Resposta: `{itens, pagina, tamanho, total}`. Cada item: `id`, `titulo`, `categor
 * US004 (cadastrar-se como vendedor): `POST` e `GET /api/vendedor/habilitacao`, `POST /api/arquivos`, estados da verificacao e da habilitacao.
 * US005 (autenticar e proteger): `login`, `logout`, `me`, dependencia `conta_autenticada`, limite de tentativas.
 * US008 (editar perfil): `GET` e `PATCH /api/perfil`, `PATCH /api/perfil/email`.
+* Sprint 4: US-028 (`POST /api/anuncios/{id}/conversas`, `GET /api/anuncios/{id}/conversa`, `GET /api/conversas`, `GET /api/conversas/{id}`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

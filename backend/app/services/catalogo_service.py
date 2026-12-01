@@ -183,14 +183,23 @@ def detalhe_publico(conn: Connection, anuncio_id) -> dict:
     for campo in ("vendedorId", "encerradoEm", "motivoEncerramento", "observacoesEncerramento"):
         anuncio.pop(campo)
     vendedor = conn.execute(
-        """SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome
+        """SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome,
+                  COALESCE(pf.avatar_url, e.logo_url) AS avatar_url,
+                  hv.nome_propriedade
            FROM safradireta.conta c
            LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
            LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
+           LEFT JOIN safradireta.habilitacao_vendedor hv ON hv.conta_id = c.id
            WHERE c.id = %s""",
         (visivel["vendedor_id"],),
     ).fetchone()
-    anuncio["vendedor"] = {"nome": vendedor["nome"] if vendedor else None}
+    # O id publico do vendedor e o ponto de entrada para iniciar conversa e abrir o perfil dele.
+    anuncio["vendedor"] = {
+        "id": str(visivel["vendedor_id"]),
+        "nome": vendedor["nome"] if vendedor else None,
+        "avatarUrl": vendedor["avatar_url"] if vendedor else None,
+        "nomePropriedade": vendedor["nome_propriedade"] if vendedor else None,
+    }
     for midia in anuncio.get("midias", []):
         midia["url"] = _url_midia(midia["id"])
     return anuncio

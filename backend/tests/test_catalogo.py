@@ -142,7 +142,10 @@ def test_detalhe_nao_expoe_dados_internos(client, vendedor, criar_anuncio):
     d = client.get(f"/api/anuncios/{a['id']}").json()
 
     assert "vendedorId" not in d
-    assert vendedor["id"] not in str(d)
+    # Sprint 4 (US-028/US-035): o id da conta aparece so dentro de vendedor, para abrir chat e perfil.
+    assert d["vendedor"]["id"] == vendedor["id"]
+    assert str(d).count(vendedor["id"]) == 1
+    assert vendedor["email"] not in str(d)
 
 
 def test_detalhe_traz_midias_com_url(client, vendedor, criar_anuncio):

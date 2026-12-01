@@ -40,3 +40,8 @@ class AplicarPunicaoSchema(BaseModel):
     motivo: str = Field(..., min_length=5, description="Motivo detalhado da sanção")
     tipo_punicao: str = Field(..., description="'SUSPENSAO_TEMPORARIA', 'ADVERTENCIA' ou 'BANIMENTO'")
     dias_duracao: Optional[int] = Field(None, description="Quantidade de dias (caso seja temporária)")
+
+# Auditoria interna da ficha de uma conta (US-044)
+class AuditoriaProdutorSchema(BaseModel):
+    revisado: bool
+    observacoes: Optional[str] = Field(None, max_length=2000)

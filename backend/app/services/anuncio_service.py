@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter, ValidationError
 
 from app.errors import conflito, invalido, nao_encontrado
+from app.services import notificacao_service
 from app.schemas.anuncio import AnuncioAnimal, AnuncioEntrada, AnuncioGraos, EncerramentoAnuncio
 from app.services.anuncio_regras import PENEIRAS, RACAS, SACA_KG, SUBTIPOS, conferir
 
@@ -326,6 +327,16 @@ def alterar_estado_anuncio(
                 f"Não é possível alterar este anúncio para {novo_estado}."
             )
 
+        if novo_estado == "PAUSADO":
+            titulo = conn.execute(
+                "SELECT titulo FROM safradireta.anuncio WHERE id = %s", (anuncio["id"],)
+            ).fetchone()["titulo"]
+            notificacao_service.notificar_favoritos(
+                conn, anuncio["id"], atual["conta_id"], "FAVORITE_PAUSED",
+                "Lote favoritado foi pausado",
+                f'O lote "{titulo}" que você favoritou foi pausado pelo vendedor.',
+            )
+
         conn.execute(
             """
             INSERT INTO safradireta.evento_auditoria
@@ -403,6 +414,15 @@ def encerrar_anuncio(
                    atualizado_em = now()
                WHERE anuncio_id = %s AND status IN ('PENDENTE', 'APROVADO')""",
             (atual["conta_id"], anuncio["id"]),
+        )
+        titulo = conn.execute(
+            "SELECT titulo FROM safradireta.anuncio WHERE id = %s", (anuncio["id"],)
+        ).fetchone()["titulo"]
+        acao = "vendido" if dados.status == "VENDIDO" else "cancelado"
+        notificacao_service.notificar_favoritos(
+            conn, anuncio["id"], atual["conta_id"], "FAVORITE_CLOSED",
+            f"Lote favoritado foi {acao}",
+            f'O lote "{titulo}" que você favoritou foi {acao} pelo vendedor.',
         )
         conn.execute(
             """INSERT INTO safradireta.evento_auditoria

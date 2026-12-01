@@ -1,6 +1,8 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, Request, status
 from psycopg import Connection
 
 from app.database import get_connection
@@ -12,8 +14,10 @@ from app.schemas.admin import (
     ListaEmpresasPendentesResponse,
     AvaliacaoDocumentoSchema,
     AplicarPunicaoSchema,
+    AuditoriaProdutorSchema,
 )
 
+from app.services import admin_moderacao_service
 from app.services.admin_service import (
     autenticar_admin,
     listar_empresas_pendentes,
@@ -93,3 +97,47 @@ def suspender_conta(
         payload=payload,
         admin_id=admin["conta_id"],
     )
+
+
+@router.get(
+    "/produtores",
+    summary="Contas de produtores para moderação (US-044)",
+    description="Só administradores. Busca por nome, propriedade ou e-mail. Documento mascarado; "
+                "o dado completo fica na ficha.",
+)
+def listar_produtores(
+    busca: str | None = Query(None, max_length=100),
+    estado: Literal["HABILITADO", "SUSPENSO", "BANIDO"] | None = None,
+    revisado: bool | None = None,
+    pagina: int = Query(1, ge=1, le=2_147_483_647),
+    tamanho: int = Query(20, ge=1, le=50),
+    admin: dict = Depends(exigir_admin),
+    conn: Connection = Depends(get_connection),
+):
+    return admin_moderacao_service.listar(conn, busca, estado, revisado, pagina, tamanho)
+
+
+@router.get(
+    "/produtores/{conta_id}",
+    summary="Ficha completa de uma conta (perfil e cadastro) (US-044)",
+    description="Só administradores. Cada consulta é registrada na auditoria.",
+)
+def ficha_produtor(
+    conta_id: UUID,
+    admin: dict = Depends(exigir_admin),
+    conn: Connection = Depends(get_connection),
+):
+    return admin_moderacao_service.ficha(conn, admin, conta_id)
+
+
+@router.patch(
+    "/produtores/{conta_id}/auditoria",
+    summary="Registrar revisão interna da conta (US-044)",
+)
+def auditar_produtor(
+    conta_id: UUID,
+    corpo: AuditoriaProdutorSchema,
+    admin: dict = Depends(exigir_admin),
+    conn: Connection = Depends(get_connection),
+):
+    return admin_moderacao_service.auditar(conn, admin, conta_id, corpo.revisado, corpo.observacoes)

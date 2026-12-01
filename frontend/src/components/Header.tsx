@@ -6,6 +6,7 @@ import { useAuth } from "../context/authContext";
 import { Icon } from "./Icon";
 import { UserMenu } from "./UserMenu";
 import { CHATS_STORAGE_KEY, obterTotalNaoLidas } from "../features/chat/chatStorage";
+import { apiObterTotalNaoLidasChat } from "../features/chat/chatApi";
 import { NotificationsPopover } from "../features/notifications/NotificationsPopover";
 
 function getCategoryPath(category: string): string {
@@ -76,27 +77,49 @@ export function Header({
   }, [categoriesOpen, mobileOpen]);
 
   useEffect(() => {
-    const handleChatUpdate = () => {
-      if (session?.conta?.id) {
-        setUnreadChatCount(obterTotalNaoLidas(session.conta.id));
-      } else {
+    let mounted = true;
+    const token = session?.token;
+    const userId = session?.conta?.id;
+    const isRealUser = Boolean(token && !token.startsWith("admin-"));
+
+    const syncCount = () => {
+      if (!userId) {
         setUnreadChatCount(0);
+        return;
+      }
+      const localCount = obterTotalNaoLidas(userId);
+      if (isRealUser && token) {
+        apiObterTotalNaoLidasChat(token)
+          .then((apiCount) => {
+            if (mounted) setUnreadChatCount(apiCount + localCount);
+          })
+          .catch(() => {
+            if (mounted) setUnreadChatCount(localCount);
+          });
+      } else {
+        setUnreadChatCount(localCount);
       }
     };
 
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === CHATS_STORAGE_KEY) {
-        handleChatUpdate();
+        syncCount();
       }
     };
 
-    window.addEventListener("safra:chat-updated", handleChatUpdate);
+    syncCount();
+    const intervalId =
+      userId && isRealUser ? window.setInterval(syncCount, 20_000) : undefined;
+
+    window.addEventListener("safra:chat-updated", syncCount);
     window.addEventListener("storage", handleStorage);
     return () => {
-      window.removeEventListener("safra:chat-updated", handleChatUpdate);
+      mounted = false;
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      window.removeEventListener("safra:chat-updated", syncCount);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [session?.conta?.id]);
+  }, [session?.conta?.id, session?.token]);
 
   function openDialog(feature: Parameters<OpenDevelopmentDialog>[0]) {
     // Preserve the trigger until the native dialog takes focus.

@@ -23,13 +23,14 @@ import {
   type CorporateVerificationRecord,
   type CorporateVerificationState,
   type ProducerDocMetadata,
+  type ProducerFullProfileData,
   type ProducerGovernanceRecord,
   type SuspensionDurationDays,
   alterarSeloVerificadoEmpresaAdmin,
   alterarSeloVerificadoProdutorAdmin,
   aprovarEmpresaAdmin,
+  auditarProdutorAdminAsync,
   autenticarAdmin,
-  atualizarAuditoriaProdutorAdmin,
   banirProdutorAdmin,
   bloquearAnuncioDefinitivo,
   homologarDocumentoIndividualAdmin,
@@ -40,11 +41,13 @@ import {
   listarEmpresasAdmin,
   listarEmpresasAdminAsync,
   listarProdutoresAdmin,
+  listarProdutoresAdminAsync,
   listarTodosAnunciosAdmin,
   listarTodosAnunciosAdminAsync,
   moderarAnuncioDenunciadoAdmin,
   obterEmpresaPorIdOuCnpj,
   obterFichaCompletaProdutor,
+  obterFichaProdutorAdminAsync,
   obterSeloVerificadoProdutor,
   obterStatusDocumentosEmpresa,
   obterStatusDocumentosProdutor,
@@ -54,7 +57,6 @@ import {
   recusarDocumentoProdutorAdmin,
   recusarEmpresaAdmin,
   rejeitarContestacaoAdmin,
-  salvarObservacoesAuditoriaAdmin,
   suspenderProdutorAdmin,
 } from "./adminStorage";
 import "./admin.css";
@@ -154,6 +156,11 @@ export function AdminDashboardPage() {
         setEmpresas(lista);
       }
     });
+    listarProdutoresAdminAsync().then((lista) => {
+      if (ativo && lista && lista.length > 0) {
+        setProdutores(lista);
+      }
+    });
     return () => {
       ativo = false;
     };
@@ -178,8 +185,28 @@ export function AdminDashboardPage() {
   // Modal de Ficha Cadastral e Auditoria (Aba 3)
   const [inspectProducerTarget, setInspectProducerTarget] =
     useState<ProducerGovernanceRecord | null>(null);
+  const [remoteProducerFicha, setRemoteProducerFicha] =
+    useState<ProducerFullProfileData | null>(null);
   const [auditNotesDraft, setAuditNotesDraft] = useState("");
   const [isSavingNotes, setIsSavingNotes] = useState(false);
+
+  const inspectProducerId = inspectProducerTarget?.id;
+  useEffect(() => {
+    if (!inspectProducerId) return;
+    let isMounted = true;
+    obterFichaProdutorAdminAsync(inspectProducerId).then((fichaRemota) => {
+      if (!isMounted || !fichaRemota) return;
+      setRemoteProducerFicha(fichaRemota);
+      if (fichaRemota.observacoesAuditoria !== undefined) {
+        setAuditNotesDraft((prev) =>
+          prev === "" ? fichaRemota.observacoesAuditoria || "" : prev
+        );
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [inspectProducerId]);
 
   // Dossiê Documental Unificado com Abas para Produtores PF (Aba 3)
   const [pfDossierModal, setPfDossierModal] = useState<{
@@ -343,6 +370,7 @@ export function AdminDashboardPage() {
     setAnuncios(listarTodosAnunciosAdmin());
     listarTodosAnunciosAdminAsync().then(setAnuncios);
     setProdutores(listarProdutoresAdmin());
+    listarProdutoresAdminAsync().then(setProdutores);
     setReports(listarDenunciasStorage());
   };
 
@@ -771,17 +799,38 @@ export function AdminDashboardPage() {
     setAppealAdminReply("");
   };
 
-  const handleToggleAuditoria = (produtorId: string, revisadoAtual: boolean) => {
+  const handleToggleAuditoria = async (produtorId: string, revisadoAtual: boolean) => {
     const novoStatus = !revisadoAtual;
-    const novaLista = atualizarAuditoriaProdutorAdmin(produtorId, novoStatus, auditNotesDraft);
+    const { lista: novaLista, syncedBackend, erro } = await auditarProdutorAdminAsync(
+      produtorId,
+      novoStatus,
+      auditNotesDraft
+    );
     setProdutores(novaLista);
     const prodAtualizado = novaLista.find((p) => p.id === produtorId);
     if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
       setInspectProducerTarget(prodAtualizado);
     }
+    setRemoteProducerFicha((prev) =>
+      prev && prev.id === produtorId && prodAtualizado
+        ? {
+            ...prev,
+            revisadoPeloAdmin: Boolean(prodAtualizado.revisadoPeloAdmin),
+            auditadoEm: prodAtualizado.auditadoEm,
+            auditadoPor: prodAtualizado.auditadoPor,
+            observacoesAuditoria: prodAtualizado.observacoesAuditoria,
+          }
+        : prev
+    );
+    if (erro) {
+      showToast(`Auditoria salva localmente, mas falhou no banco: ${erro}`);
+      return;
+    }
     showToast(
       novoStatus
-        ? "Produtor marcado como REVISADO pelo Admin com sucesso."
+        ? syncedBackend
+          ? "Produtor marcado como REVISADO e registrado na auditoria do servidor."
+          : "Produtor marcado como REVISADO pelo Admin com sucesso."
         : "Checagem de auditoria do produtor desmarcada (voltando para PENDENTE)."
     );
   };
@@ -814,18 +863,44 @@ export function AdminDashboardPage() {
     );
   };
 
-  const handleSalvarNotasAuditoria = (produtorId: string) => {
+  const handleSalvarNotasAuditoria = async (produtorId: string) => {
     setIsSavingNotes(true);
-    const novaLista = salvarObservacoesAuditoriaAdmin(produtorId, auditNotesDraft);
+    const revisadoAtual = Boolean(
+      (remoteProducerFicha?.id === produtorId
+        ? remoteProducerFicha.revisadoPeloAdmin
+        : inspectProducerTarget?.revisadoPeloAdmin) ?? false
+    );
+    const { lista: novaLista, syncedBackend, erro } = await auditarProdutorAdminAsync(
+      produtorId,
+      revisadoAtual,
+      auditNotesDraft
+    );
     setProdutores(novaLista);
     const prodAtualizado = novaLista.find((p) => p.id === produtorId);
     if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
       setInspectProducerTarget(prodAtualizado);
     }
-    setTimeout(() => {
-      setIsSavingNotes(false);
-      showToast("Notas de auditoria interna salvas com sucesso.");
-    }, 250);
+    setRemoteProducerFicha((prev) =>
+      prev && prev.id === produtorId && prodAtualizado
+        ? {
+            ...prev,
+            revisadoPeloAdmin: Boolean(prodAtualizado.revisadoPeloAdmin),
+            auditadoEm: prodAtualizado.auditadoEm,
+            auditadoPor: prodAtualizado.auditadoPor,
+            observacoesAuditoria: prodAtualizado.observacoesAuditoria,
+          }
+        : prev
+    );
+    setIsSavingNotes(false);
+    if (erro) {
+      showToast(`Notas salvas localmente, mas falhou no banco: ${erro}`);
+      return;
+    }
+    showToast(
+      syncedBackend
+        ? "Notas de auditoria interna salvas no servidor."
+        : "Notas de auditoria interna salvas com sucesso."
+    );
   };
 
   const handleHomologarDocumentoProdutor = (
@@ -3108,7 +3183,10 @@ export function AdminDashboardPage() {
       {/* MODAL 8: FICHA CADASTRAL E AUDITORIA INTERNA DE PRODUTOR / VENDEDOR */}
       {/* =================================================================== */}
       {inspectProducerTarget && (() => {
-        const ficha = obterFichaCompletaProdutor(inspectProducerTarget.id);
+        const ficha =
+          (remoteProducerFicha?.id === inspectProducerTarget.id
+            ? remoteProducerFicha
+            : null) || obterFichaCompletaProdutor(inspectProducerTarget.id);
         if (!ficha) return null;
 
         const initials =

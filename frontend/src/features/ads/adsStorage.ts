@@ -82,6 +82,7 @@ import {
   apiListarCatalogoPublico,
   apiObterAnuncioDono,
   apiObterAnuncioPublico,
+  apiObterPerfilPublico,
   apiPausarAnuncioBackend,
   apiReativarAnuncioBackend,
   apiUploadMidiaBackend,
@@ -608,15 +609,48 @@ export async function listarMeusAnuncios(vendedorId: string): Promise<Marketplac
 }
 
 export async function listarAnunciosPublicosProdutor(vendedorId: string): Promise<MarketplaceAd[]> {
-  await new Promise((resolve) => setTimeout(resolve, 80));
   const anuncios = carregarDoStorage();
-  const hidratados = anuncios
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vendedorId);
+
+  let apiItens: MarketplaceAd[] = [];
+  if (isUuid) {
+    try {
+      const resp = await apiListarCatalogoPublico({ vendedorId, tamanho: 50 });
+      if (Array.isArray(resp.itens)) {
+        apiItens = resp.itens.map((item) => {
+          const localMatch = anuncios.find((a) => a.id === String(item.id));
+          const adaptado = adaptarAnuncioDaApiParaFrontend(
+            { ...item, vendedorId: item.vendedorId || vendedorId },
+            localMatch
+          );
+          return hidratarAnuncioComPerfil(adaptado);
+        });
+      }
+    } catch {
+      /* fallback local */
+    }
+  }
+
+  const locais = anuncios
     .filter((a) => a.vendedorId === vendedorId && a.status === "ATIVO")
-    .map((a) => hidratarAnuncioComPerfil(a))
-    .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    .map((a) => hidratarAnuncioComPerfil(a));
+
+  const mapa = new Map<string, MarketplaceAd>();
+  for (const item of apiItens) {
+    mapa.set(item.id, item);
+  }
+  for (const local of locais) {
+    if (!mapa.has(local.id)) {
+      mapa.set(local.id, local);
+    }
+  }
+
+  const combinados = Array.from(mapa.values()).sort(
+    (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+  );
 
   const resultado = await Promise.all(
-    hidratados.map(async (anuncio) => {
+    combinados.map(async (anuncio) => {
       try {
         const midias = await obterMidiasDoIndexedDB(anuncio.id);
         if (midias) {
@@ -692,12 +726,74 @@ export async function obterAnuncioPorId(id: string): Promise<MarketplaceAd | nul
 }
 
 export async function obterPerfilProdutorPublico(vendedorId: string): Promise<PublicProducerProfile | null> {
-  await new Promise((resolve) => setTimeout(resolve, 60));
-
   const session = getSession();
   const isCurrentUser = Boolean(session && session.conta.id === vendedorId);
   const anuncios = carregarDoStorage();
   const anuncioVendedor = anuncios.find((a) => a.vendedorId === vendedorId);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vendedorId);
+
+  if (isUuid) {
+    try {
+      const apiPerfil = await apiObterPerfilPublico(vendedorId, session?.token);
+      const localRaw = localStorage.getItem(`safradireta_mock_profile:${vendedorId}`);
+      const parsedLocal = localRaw ? JSON.parse(localRaw) : null;
+      const localBadge = obterSeloVerificadoProdutorExplicito(vendedorId);
+      const hasVerifiedBadge =
+        localBadge !== undefined
+          ? localBadge
+          : Boolean(apiPerfil.vendedor?.seloVerificado);
+
+      const avatarUrl =
+        apiPerfil.avatarUrl ||
+        parsedLocal?.account?.avatarUrl ||
+        localStorage.getItem(`safradireta_avatar_${vendedorId}`) ||
+        anuncioVendedor?.vendedorAvatar ||
+        undefined;
+
+      const bannerUrl =
+        parsedLocal?.seller?.bannerUrl ||
+        localStorage.getItem(`safradireta_farm_banner_${vendedorId}`) ||
+        undefined;
+
+      const rawPhone = apiPerfil.vendedor?.telefoneComercial || "";
+      const digits = rawPhone.replace(/\D/g, "");
+      const cleanDigits = digits.startsWith("55") && digits.length > 11 ? digits.slice(2) : digits;
+      const formattedPhone =
+        cleanDigits.length === 11
+          ? `(${cleanDigits.slice(0, 2)}) ${cleanDigits.slice(2, 7)}-${cleanDigits.slice(7)}`
+          : cleanDigits.length === 10
+          ? `(${cleanDigits.slice(0, 2)}) ${cleanDigits.slice(2, 6)}-${cleanDigits.slice(6)}`
+          : rawPhone;
+
+      return {
+        id: apiPerfil.id,
+        nome: apiPerfil.nome || "Produtor Rural",
+        avatarUrl,
+        bannerUrl,
+        farmName:
+          apiPerfil.vendedor?.nomePropriedade ||
+          parsedLocal?.seller?.farmName ||
+          anuncioVendedor?.farmName ||
+          `Propriedade de ${apiPerfil.nome}`,
+        bio:
+          apiPerfil.vendedor?.bio ||
+          parsedLocal?.seller?.bio ||
+          "Produtor rural no SafraDireta.",
+        city: apiPerfil.vendedor?.cidade || parsedLocal?.seller?.city || anuncioVendedor?.cidade || "",
+        state: apiPerfil.vendedor?.uf || parsedLocal?.seller?.state || anuncioVendedor?.uf || "",
+        publicPhone: formattedPhone,
+        categories:
+          apiPerfil.vendedor?.categorias && apiPerfil.vendedor.categorias.length > 0
+            ? apiPerfil.vendedor.categorias
+            : parsedLocal?.seller?.categories || [],
+        hasOwnTransport: Boolean(apiPerfil.vendedor?.possuiTransporte),
+        hasVerifiedBadge,
+        seloVerificado: hasVerifiedBadge,
+      };
+    } catch {
+      /* fallback local */
+    }
+  }
 
   try {
     const raw = localStorage.getItem(`safradireta_mock_profile:${vendedorId}`);

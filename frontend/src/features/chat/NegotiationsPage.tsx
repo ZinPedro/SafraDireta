@@ -26,6 +26,20 @@ import {
   processarArquivosAnexoChat,
   simularRespostaVendedor,
 } from "./chatStorage";
+import {
+  UUID_REGEX,
+  adaptarConversaApi,
+  adaptarMensagemApi,
+  apiEnviarMensagemComAnexos,
+  apiEnviarMensagemTexto,
+  apiIniciarConversa,
+  apiListarConversas,
+  apiListarMensagens,
+  apiMarcarMensagensLidas,
+  apiObterConversa,
+  apiObterLinkAnexo,
+  apiObterMinhaConversaNoAnuncio,
+} from "./chatApi";
 import type { ChatAttachment, ChatDraft, ChatRoom } from "./chat.types";
 import "./chat.css";
 
@@ -38,10 +52,22 @@ type PreviewModalState =
   | { kind: "PDF"; item: ChatAttachment }
   | null;
 
+function mesclarSalasApiELocais(remotas: ChatRoom[], locais: ChatRoom[]): ChatRoom[] {
+  const apenasLocaisMock = locais.filter((c) => !UUID_REGEX.test(c.id));
+  return [...remotas, ...apenasLocaisMock].sort(
+    (a, b) =>
+      new Date(b.atualizadoEm || b.criadoEm).getTime() -
+      new Date(a.atualizadoEm || a.criadoEm).getTime()
+  );
+}
+
 export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
   const { session } = useAuth();
   const navigate = useNavigate();
   const { chatId, anuncioId } = useParams<{ chatId?: string; anuncioId?: string }>();
+  const isRealUserSession = Boolean(
+    session?.token && !session.token.startsWith("admin-")
+  );
 
   const [chats, setChats] = useState<ChatRoom[]>(() =>
     session?.conta?.id ? listarChatsUsuario(session.conta.id) : []
@@ -63,23 +89,81 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [previewModal, setPreviewModal] = useState<PreviewModalState>(null);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
+  const signedUrlsFetchedAtRef = useRef<Record<string, number>>({});
+
+  const ensureSignedUrl = async (
+    att: ChatAttachment,
+    conversaId: string
+  ): Promise<string> => {
+    if (att.url) return att.url;
+    if (!att.id || !session?.token || !isRealUserSession) return "";
+    const cached = signedUrls[att.id];
+    const fetchedAt = signedUrlsFetchedAtRef.current[att.id] || 0;
+    if (cached && Date.now() - fetchedAt < 240_000) {
+      return cached;
+    }
+    try {
+      const res = await apiObterLinkAnexo(session.token, conversaId, att.id);
+      signedUrlsFetchedAtRef.current[att.id] = Date.now();
+      setSignedUrls((prev) => ({ ...prev, [att.id!]: res.url }));
+      return res.url;
+    } catch {
+      return cached || "";
+    }
+  };
 
   useEffect(() => {
-    const handleUpdate = () => {
-      if (!session?.conta?.id) {
+    const token = session?.token;
+    const userId = session?.conta?.id;
+    let isMounted = true;
+
+    const carregarLista = () => {
+      if (!userId) {
         setChats([]);
         setActiveChat(null);
         return;
       }
-      const userId = session.conta.id;
-      setChats(listarChatsUsuario(userId));
+      const locais = listarChatsUsuario(userId);
+      if (isRealUserSession && token) {
+        apiListarConversas(token, 1, 50)
+          .then((resp) => {
+            if (!isMounted) return;
+            const remotas = resp.itens.map((c) => adaptarConversaApi(c));
+            setChats((prev) => {
+              // Preserva mensagens já carregadas em memória nas salas remotas
+              const msgMap = new Map(prev.map((p) => [p.id, p.mensagens]));
+              const remotasComMsgs = remotas.map((r) => ({
+                ...r,
+                mensagens: msgMap.get(r.id) || r.mensagens,
+              }));
+              return mesclarSalasApiELocais(remotasComMsgs, locais);
+            });
+          })
+          .catch(() => {
+            if (isMounted) setChats(locais);
+          });
+      } else {
+        setChats(locais);
+      }
+    };
+
+    const handleUpdate = () => {
+      if (!userId) {
+        setChats([]);
+        setActiveChat(null);
+        return;
+      }
+      carregarLista();
       setActiveChat((prevActive) => {
-        if (!prevActive) return prevActive;
+        if (!prevActive || UUID_REGEX.test(prevActive.id)) return prevActive;
         const atualizado = obterChatPorId(prevActive.id);
         if (!atualizado) return prevActive;
         if (
@@ -98,24 +182,109 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
       }
     };
 
+    carregarLista();
     window.addEventListener("safra:chat-updated", handleUpdate);
     window.addEventListener("storage", handleStorage);
     return () => {
+      isMounted = false;
       window.removeEventListener("safra:chat-updated", handleUpdate);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [session?.conta?.id]);
+  }, [session?.conta?.id, session?.token, isRealUserSession]);
 
   // Sincroniza chat ativo ou modo rascunho com base nos parâmetros de rota
   useEffect(() => {
     if (!session?.conta?.id) return;
     const userId = session.conta.id;
     const userName = session.conta.nome;
+    const token = session.token;
     let isMounted = true;
+
+    const abrirConversaApi = async (conversaId: string) => {
+      if (!token) return null;
+      const [conv, msgsResp] = await Promise.all([
+        apiObterConversa(token, conversaId),
+        apiListarMensagens(token, conversaId, { limite: 50 }),
+      ]);
+      if (!isMounted) return null;
+      const msgs = (msgsResp.itens || []).map(adaptarMensagemApi);
+      setHasOlderMessages(Boolean(msgsResp.temMaisAntigas));
+
+      const temNaoLidaRecebida = msgs.some((m) => m.remetenteId !== userId && !m.lida);
+      if (temNaoLidaRecebida || (conv.naoLidas ?? 0) > 0) {
+        void apiMarcarMensagensLidas(token, conversaId).then(() => {
+          window.dispatchEvent(new CustomEvent("safra:chat-updated"));
+        });
+      }
+
+      const msgsLidasLocais = msgs.map((m) =>
+        m.remetenteId !== userId ? { ...m, lida: true } : m
+      );
+      const room = adaptarConversaApi({ ...conv, naoLidas: 0 }, msgsLidasLocais);
+      setActiveChat(room);
+      setDraft(null);
+      setChats((prev) => {
+        const existe = prev.some((c) => c.id === room.id);
+        if (existe) return prev.map((c) => (c.id === room.id ? room : c));
+        return [room, ...prev];
+      });
+      return room;
+    };
 
     // Cenário 1: Navegação por anúncio (/negociacoes/anuncio/:anuncioId)
     if (anuncioId) {
-      // Verifica se já existe conversa ativa para esse lote e comprador
+      if (isRealUserSession && token && UUID_REGEX.test(anuncioId)) {
+        queueMicrotask(() => {
+          if (!isMounted) return;
+          setLoadingAd(true);
+          setAdError(null);
+          setHasOlderMessages(false);
+        });
+        apiObterMinhaConversaNoAnuncio(token, anuncioId)
+          .then(async (conv) => {
+            if (!isMounted) return;
+            if (conv) {
+              await abrirConversaApi(conv.id);
+              return;
+            }
+            const ad = await obterAnuncioPorId(anuncioId);
+            if (!isMounted) return;
+            if (!ad) {
+              setAdError("Lote não encontrado no Mercado.");
+              setDraft(null);
+              return;
+            }
+            if (ad.vendedorId === userId) {
+              setAdError("Você é o proprietário deste lote. Não é possível iniciar negociação consigo mesmo.");
+              setDraft(null);
+              return;
+            }
+            setDraft({
+              isDraft: true,
+              anuncio: ad,
+              compradorId: userId,
+              compradorNome: userName,
+              compradorAvatar: session.avatarUrl || obterAvatarUsuario(userId),
+              vendedorId: ad.vendedorId,
+              vendedorNome: ad.vendedorNome || "Produtor Rural",
+              vendedorAvatar: ad.vendedorAvatar || obterAvatarUsuario(ad.vendedorId),
+            });
+            setActiveChat(null);
+          })
+          .catch((err) => {
+            if (!isMounted) return;
+            console.error("Erro ao carregar conversa/anúncio:", err);
+            setAdError("Erro ao carregar detalhes do anúncio.");
+          })
+          .finally(() => {
+            if (isMounted) setLoadingAd(false);
+          });
+        return () => {
+          isMounted = false;
+        };
+      }
+
+      // Fallback local para mocks/offline
       const existente = obterChatPorAnuncioEComprador(anuncioId, userId);
       if (existente) {
         queueMicrotask(() => {
@@ -124,6 +293,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
           const fresh = obterChatPorId(existente.id) || existente;
           setActiveChat(fresh);
           setDraft(null);
+          setHasOlderMessages(false);
         });
         return;
       }
@@ -133,6 +303,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
         if (!isMounted) return;
         setLoadingAd(true);
         setAdError(null);
+        setHasOlderMessages(false);
       });
       obterAnuncioPorId(anuncioId)
         .then((ad) => {
@@ -169,14 +340,32 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
         .finally(() => {
           if (isMounted) setLoadingAd(false);
         });
-      return;
+      return () => {
+        isMounted = false;
+      };
     }
 
     // Cenário 2: Navegação por ID de chat específico (/negociacoes/:chatId)
     if (chatId) {
+      if (isRealUserSession && token && UUID_REGEX.test(chatId)) {
+        queueMicrotask(() => {
+          if (!isMounted) return;
+          setAdError(null);
+          setDraft(null);
+        });
+        abrirConversaApi(chatId).catch(() => {
+          if (!isMounted) return;
+          setActiveChat(null);
+        });
+        return () => {
+          isMounted = false;
+        };
+      }
+
       const chat = obterChatPorId(chatId);
       queueMicrotask(() => {
         if (!isMounted) return;
+        setHasOlderMessages(false);
         if (chat && (chat.compradorId === userId || chat.vendedorId === userId)) {
           marcarMensagensComoLidas(chat.id, userId);
           const fresh = obterChatPorId(chat.id) || chat;
@@ -187,13 +376,46 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
           setDraft(null);
         }
       });
-      return;
+      return () => {
+        isMounted = false;
+      };
     }
 
     // Cenário 3: Rota base (/negociacoes)
+    if (isRealUserSession && token) {
+      queueMicrotask(() => {
+        if (!isMounted) return;
+        setDraft(null);
+      });
+      apiListarConversas(token, 1, 50)
+        .then(async (resp) => {
+          if (!isMounted) return;
+          if (resp.itens.length > 0) {
+            await abrirConversaApi(resp.itens[0].id);
+          } else {
+            const lista = listarChatsUsuario(userId);
+            if (lista.length > 0) {
+              marcarMensagensComoLidas(lista[0].id, userId);
+              setActiveChat(obterChatPorId(lista[0].id) || lista[0]);
+            } else {
+              setActiveChat(null);
+            }
+          }
+        })
+        .catch(() => {
+          if (!isMounted) return;
+          const lista = listarChatsUsuario(userId);
+          setActiveChat(lista[0] || null);
+        });
+      return () => {
+        isMounted = false;
+      };
+    }
+
     queueMicrotask(() => {
       if (!isMounted) return;
       setDraft(null);
+      setHasOlderMessages(false);
       const lista = listarChatsUsuario(userId);
       if (lista.length > 0) {
         marcarMensagensComoLidas(lista[0].id, userId);
@@ -207,7 +429,123 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
     return () => {
       isMounted = false;
     };
-  }, [anuncioId, chatId, session?.conta?.id, session?.conta?.nome, session?.avatarUrl]);
+  }, [anuncioId, chatId, session?.conta?.id, session?.conta?.nome, session?.avatarUrl, session?.token, isRealUserSession]);
+
+  // Polling em tempo real para sala ativa do backend (novas mensagens + atualização de status lida ✓✓)
+  useEffect(() => {
+    const token = session?.token;
+    const userId = session?.conta?.id;
+    const activeId = activeChat?.id;
+    if (!isRealUserSession || !token || !userId || !activeId || !UUID_REGEX.test(activeId) || draft) {
+      return;
+    }
+
+    let mounted = true;
+    const intervalId = window.setInterval(async () => {
+      if (!mounted) return;
+      try {
+        const currentMsgs = activeChat?.mensagens || [];
+        const ultimaMsg = currentMsgs[currentMsgs.length - 1];
+        const temPropriaNaoLida = currentMsgs.some(
+          (m) => m.remetenteId === userId && !m.lida
+        );
+
+        // Busca mensagens novas com cursor `depois`
+        const novasResp = await apiListarMensagens(token, activeId, {
+          limite: 50,
+          ...(ultimaMsg ? { depois: ultimaMsg.id } : {}),
+        });
+        if (!mounted) return;
+
+        const novasAdaptadas = (novasResp.itens || []).map(adaptarMensagemApi);
+        const recebeuDoOutro = novasAdaptadas.some((m) => m.remetenteId !== userId);
+
+        if (recebeuDoOutro) {
+          void apiMarcarMensagensLidas(token, activeId).then(() => {
+            window.dispatchEvent(new CustomEvent("safra:chat-updated"));
+          });
+        }
+
+        // Se alguma mensagem própria ainda estava não lida, checa página recente para refletir ✓✓ azul
+        let statusMap: Map<string, boolean> | null = null;
+        if (temPropriaNaoLida) {
+          const recentResp = await apiListarMensagens(token, activeId, { limite: 50 });
+          if (mounted) {
+            statusMap = new Map(recentResp.itens.map((m) => [m.id, Boolean(m.lida)]));
+          }
+        }
+
+        if (novasAdaptadas.length > 0 || statusMap) {
+          setActiveChat((prev) => {
+            if (!prev || prev.id !== activeId) return prev;
+            const existingIds = new Set(prev.mensagens.map((m) => m.id));
+            let changed = false;
+            const atualizadas = prev.mensagens.map((m) => {
+              const lidaAtual = statusMap?.get(m.id);
+              if (lidaAtual !== undefined && lidaAtual !== m.lida) {
+                changed = true;
+                return { ...m, lida: lidaAtual };
+              }
+              return m;
+            });
+            const novasFiltradas = novasAdaptadas
+              .filter((m) => !existingIds.has(m.id))
+              .map((m) => (m.remetenteId !== userId ? { ...m, lida: true } : m));
+
+            if (novasFiltradas.length > 0) changed = true;
+            if (!changed) return prev;
+
+            const todas = [...atualizadas, ...novasFiltradas];
+            const ultima = todas[todas.length - 1];
+            return {
+              ...prev,
+              mensagens: todas,
+              ultimaMensagem: ultima?.texto || (ultima?.anexos?.length ? "📎 Anexo enviado" : prev.ultimaMensagem),
+              ultimaMensagemEm: ultima?.criadoEm || prev.ultimaMensagemEm,
+            };
+          });
+        }
+      } catch {
+        /* silencioso durante polling */
+      }
+    }, 4_000);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [activeChat?.id, activeChat?.mensagens, draft, isRealUserSession, session?.conta?.id, session?.token]);
+
+  // Resolve automaticamente links temporários assinados para imagens anexadas no chat ativo (US-030)
+  useEffect(() => {
+    if (!isRealUserSession || !session?.token || !activeChat?.id || !UUID_REGEX.test(activeChat.id)) {
+      return;
+    }
+    const conversaId = activeChat.id;
+    const pendentes: ChatAttachment[] = [];
+    for (const msg of activeChat.mensagens) {
+      for (const att of obterAnexosMensagem(msg)) {
+        if (att.tipo === "IMAGEM" && att.id && !att.url) {
+          const fetchedAt = signedUrlsFetchedAtRef.current[att.id] || 0;
+          if (!signedUrls[att.id] || Date.now() - fetchedAt >= 240_000) {
+            pendentes.push(att);
+          }
+        }
+      }
+    }
+    if (pendentes.length === 0) return;
+
+    let cancelled = false;
+    Promise.all(
+      pendentes.map(async (att) => {
+        if (cancelled) return;
+        await ensureSignedUrl(att, conversaId);
+      })
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChat?.id, activeChat?.mensagens, isRealUserSession, session?.token]);
 
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
@@ -310,8 +648,47 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
     void handleProcessarArquivos(files);
   };
 
+  const handleLoadOlderMessages = async () => {
+    if (
+      !isRealUserSession ||
+      !session?.token ||
+      !activeChat?.id ||
+      !UUID_REGEX.test(activeChat.id) ||
+      loadingOlder ||
+      activeChat.mensagens.length === 0
+    ) {
+      return;
+    }
+    setLoadingOlder(true);
+    try {
+      const oldestId = activeChat.mensagens[0].id;
+      const resp = await apiListarMensagens(session.token, activeChat.id, {
+        limite: 50,
+        antes: oldestId,
+      });
+      const antigas = (resp.itens || []).map(adaptarMensagemApi);
+      setHasOlderMessages(Boolean(resp.temMaisAntigas));
+      if (antigas.length > 0) {
+        setActiveChat((prev) => {
+          if (!prev || prev.id !== activeChat.id) return prev;
+          const ids = new Set(prev.mensagens.map((m) => m.id));
+          const filtradas = antigas.filter((m) => !ids.has(m.id));
+          return {
+            ...prev,
+            mensagens: [...filtradas, ...prev.mensagens],
+          };
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erro ao carregar histórico.";
+      setAttachmentError(msg);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
   // Envio de mensagem (trata tanto o modo rascunho quanto chat existente, com ou sem anexos)
-  const handleEnviarMensagem = (e?: FormEvent) => {
+  const handleEnviarMensagem = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const textoLimpo = novoTexto.trim();
     if (
@@ -324,13 +701,66 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
     }
 
     setIsSending(true);
+    setAttachmentError(null);
 
     try {
+      const token = session.token;
       const userAvatar = session.avatarUrl || (session.conta?.id ? obterAvatarUsuario(session.conta.id) : undefined);
       const anexosParaEnviar = pendingAttachments.length > 0 ? pendingAttachments : undefined;
+      const rawFiles = pendingAttachments
+        .map((a) => a.rawFile)
+        .filter((f): f is File => Boolean(f));
 
-      // Se for modo rascunho: instancia a sala no storage apenas agora!
+      // Se for modo rascunho: instancia a sala apenas ao enviar a primeira mensagem (Lazy Creation)
       if (draft) {
+        if (isRealUserSession && token && UUID_REGEX.test(draft.anuncio.id)) {
+          if (rawFiles.length > 0) {
+            const conv = await apiIniciarConversa(token, draft.anuncio.id);
+            const msgApi = await apiEnviarMensagemComAnexos(
+              token,
+              conv.id,
+              rawFiles,
+              textoLimpo || undefined
+            );
+            const msgAdaptada = adaptarMensagemApi(msgApi);
+            const room = adaptarConversaApi(
+              {
+                ...conv,
+                ultimaMensagem: {
+                  id: msgApi.id,
+                  texto: msgApi.texto,
+                  remetenteId: msgApi.remetenteId,
+                  temAnexo: true,
+                  criadoEm: msgApi.criadoEm,
+                },
+                naoLidas: 0,
+              },
+              [msgAdaptada]
+            );
+            setDraft(null);
+            setActiveChat(room);
+            setChats((prev) => [room, ...prev.filter((c) => c.id !== room.id)]);
+            setNovoTexto("");
+            setPendingAttachments([]);
+            window.dispatchEvent(new CustomEvent("safra:chat-updated"));
+            navigate(`/negociacoes/${room.id}`, { replace: true });
+            return;
+          }
+
+          const conv = await apiIniciarConversa(token, draft.anuncio.id, {
+            texto: textoLimpo,
+          });
+          const room = adaptarConversaApi(conv);
+          setDraft(null);
+          setActiveChat(room);
+          setChats((prev) => [room, ...prev.filter((c) => c.id !== room.id)]);
+          setNovoTexto("");
+          setPendingAttachments([]);
+          window.dispatchEvent(new CustomEvent("safra:chat-updated"));
+          navigate(`/negociacoes/${room.id}`, { replace: true });
+          return;
+        }
+
         const { chat } = criarOuEnviarPrimeiraMensagem({
           anuncio: draft.anuncio,
           compradorId: session.conta.id,
@@ -344,13 +774,57 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
         setActiveChat(chat);
         setNovoTexto("");
         setPendingAttachments([]);
-        setAttachmentError(null);
         navigate(`/negociacoes/${chat.id}`, { replace: true });
         return;
       }
 
       // Se for chat já existente
       if (activeChat) {
+        if (isRealUserSession && token && UUID_REGEX.test(activeChat.id)) {
+          const msgApi =
+            rawFiles.length > 0
+              ? await apiEnviarMensagemComAnexos(
+                  token,
+                  activeChat.id,
+                  rawFiles,
+                  textoLimpo || undefined
+                )
+              : await apiEnviarMensagemTexto(token, activeChat.id, textoLimpo);
+
+          const novaMsg = adaptarMensagemApi(msgApi);
+          const resumo =
+            novaMsg.texto || (novaMsg.anexos?.length ? "📎 Anexo enviado" : "");
+
+          setActiveChat((prev) => {
+            if (!prev || prev.id !== activeChat.id) return prev;
+            const jaExiste = prev.mensagens.some((m) => m.id === novaMsg.id);
+            const mensagens = jaExiste ? prev.mensagens : [...prev.mensagens, novaMsg];
+            return {
+              ...prev,
+              mensagens,
+              ultimaMensagem: resumo,
+              ultimaMensagemEm: novaMsg.criadoEm,
+              atualizadoEm: novaMsg.criadoEm,
+            };
+          });
+          setChats((prev) =>
+            prev.map((c) =>
+              c.id === activeChat.id
+                ? {
+                    ...c,
+                    ultimaMensagem: resumo,
+                    ultimaMensagemEm: novaMsg.criadoEm,
+                    atualizadoEm: novaMsg.criadoEm,
+                  }
+                : c
+            )
+          );
+          setNovoTexto("");
+          setPendingAttachments([]);
+          window.dispatchEvent(new CustomEvent("safra:chat-updated"));
+          return;
+        }
+
         enviarMensagem(
           activeChat.id,
           session.conta.id,
@@ -367,7 +841,6 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
         }
         setNovoTexto("");
         setPendingAttachments([]);
-        setAttachmentError(null);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Erro ao enviar mensagem.";
@@ -519,7 +992,10 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                 {chats.map((chat) => {
                   const isActive = activeChat?.id === chat.id && !draft;
                   const contraparte = chat.compradorId === userId ? chat.vendedorNome : chat.compradorNome;
-                  const naoLidas = chat.mensagens.filter((m) => m.remetenteId !== userId && !m.lida).length;
+                  const naoLidas =
+                    UUID_REGEX.test(chat.id) && chat.naoLidas !== undefined
+                      ? chat.naoLidas
+                      : chat.mensagens.filter((m) => m.remetenteId !== userId && !m.lida).length;
 
                   return (
                     <li key={chat.id}>
@@ -532,9 +1008,11 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                             setAttachmentError(null);
                           }
                           setDraft(null);
-                          marcarMensagensComoLidas(chat.id, userId);
-                          const fresh = obterChatPorId(chat.id) || chat;
-                          setActiveChat(fresh);
+                          if (!UUID_REGEX.test(chat.id)) {
+                            marcarMensagensComoLidas(chat.id, userId);
+                            const fresh = obterChatPorId(chat.id) || chat;
+                            setActiveChat(fresh);
+                          }
                           navigate(`/negociacoes/${chat.id}`);
                         }}
                       >
@@ -710,15 +1188,70 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                     </div>
                   ) : activeChat && activeChat.mensagens.length > 0 ? (
                     <div className="chat-bubbles-list">
+                      {hasOlderMessages && (
+                        <div style={{ display: "flex", justifyContent: "center", paddingBottom: "0.5rem" }}>
+                          <button
+                            type="button"
+                            className="button button--outline button--small"
+                            onClick={() => void handleLoadOlderMessages()}
+                            disabled={loadingOlder}
+                          >
+                            {loadingOlder ? "Carregando..." : "Carregar mensagens anteriores"}
+                          </button>
+                        </div>
+                      )}
                       {activeChat.mensagens.map((msg) => {
                         const isMe = msg.remetenteId === userId;
                         const hora = new Date(msg.criadoEm).toLocaleTimeString("pt-BR", {
                           hour: "2-digit",
                           minute: "2-digit",
                         });
-                        const anexosMsg = obterAnexosMensagem(msg);
+                        const anexosMsg = obterAnexosMensagem(msg).map((att) => ({
+                          ...att,
+                          url: att.url || (att.id ? signedUrls[att.id] || "" : ""),
+                        }));
                         const imagensMsg = anexosMsg.filter((a) => a.tipo === "IMAGEM");
                         const pdfsMsg = anexosMsg.filter((a) => a.tipo === "DOCUMENTO_PDF");
+
+                        const abrirGaleria = async (idx: number) => {
+                          if (!activeChat) return;
+                          const resolvidos = await Promise.all(
+                            imagensMsg.map(async (img) => ({
+                              ...img,
+                              url: img.url || (await ensureSignedUrl(img, activeChat.id)),
+                            }))
+                          );
+                          setPreviewModal({
+                            kind: "IMAGE_GALLERY",
+                            items: resolvidos,
+                            index: idx,
+                          });
+                        };
+
+                        const abrirPdfModal = async (pdf: ChatAttachment) => {
+                          if (!activeChat) return;
+                          const urlResolvida =
+                            pdf.url || (await ensureSignedUrl(pdf, activeChat.id));
+                          setPreviewModal({
+                            kind: "PDF",
+                            item: { ...pdf, url: urlResolvida },
+                          });
+                        };
+
+                        const baixarPdf = async (pdf: ChatAttachment) => {
+                          if (!activeChat) return;
+                          const urlResolvida =
+                            pdf.url || (await ensureSignedUrl(pdf, activeChat.id));
+                          if (!urlResolvida) return;
+                          const link = document.createElement("a");
+                          link.href = urlResolvida;
+                          link.download = pdf.nome;
+                          link.target = "_blank";
+                          link.rel = "noopener noreferrer";
+                          document.body.appendChild(link);
+                          link.click();
+                          link.remove();
+                        };
 
                         return (
                           <div
@@ -747,22 +1280,22 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                                 <button
                                   type="button"
                                   className="chat-attachment-image-btn"
-                                  onClick={() =>
-                                    setPreviewModal({
-                                      kind: "IMAGE_GALLERY",
-                                      items: imagensMsg,
-                                      index: 0,
-                                    })
-                                  }
+                                  onClick={() => void abrirGaleria(0)}
                                   title={`Ampliar imagem ${imagensMsg[0].nome}`}
                                   aria-label={`Ampliar imagem ${imagensMsg[0].nome}`}
                                 >
-                                  <img
-                                    src={imagensMsg[0].url}
-                                    alt={imagensMsg[0].nome}
-                                    className="chat-attachment-image"
-                                    onLoad={scrollToBottom}
-                                  />
+                                  {imagensMsg[0].url ? (
+                                    <img
+                                      src={imagensMsg[0].url}
+                                      alt={imagensMsg[0].nome}
+                                      className="chat-attachment-image"
+                                      onLoad={scrollToBottom}
+                                    />
+                                  ) : (
+                                    <span style={{ padding: "0.75rem", fontSize: "0.8125rem", opacity: 0.85 }}>
+                                      Carregando imagem...
+                                    </span>
+                                  )}
                                 </button>
                               )}
 
@@ -773,22 +1306,20 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                                       key={`${msg.id}_img_${idx}`}
                                       type="button"
                                       className="chat-attachment-gallery__item"
-                                      onClick={() =>
-                                        setPreviewModal({
-                                          kind: "IMAGE_GALLERY",
-                                          items: imagensMsg,
-                                          index: idx,
-                                        })
-                                      }
+                                      onClick={() => void abrirGaleria(idx)}
                                       title={`Ampliar imagem ${img.nome}`}
                                       aria-label={`Ampliar imagem ${img.nome} (${idx + 1} de ${imagensMsg.length})`}
                                     >
-                                      <img
-                                        src={img.url}
-                                        alt={img.nome}
-                                        className="chat-attachment-gallery__img"
-                                        onLoad={scrollToBottom}
-                                      />
+                                      {img.url ? (
+                                        <img
+                                          src={img.url}
+                                          alt={img.nome}
+                                          className="chat-attachment-gallery__img"
+                                          onLoad={scrollToBottom}
+                                        />
+                                      ) : (
+                                        <span style={{ fontSize: "0.75rem", opacity: 0.85 }}>...</span>
+                                      )}
                                     </button>
                                   ))}
                                 </div>
@@ -816,19 +1347,19 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                                         <button
                                           type="button"
                                           className="chat-attachment-pdf__btn chat-attachment-pdf__btn--view"
-                                          onClick={() => setPreviewModal({ kind: "PDF", item: pdf })}
+                                          onClick={() => void abrirPdfModal(pdf)}
                                         >
                                           <Icon name="eye" />
                                           <span>Visualizar</span>
                                         </button>
-                                        <a
-                                          href={pdf.url}
-                                          download={pdf.nome}
+                                        <button
+                                          type="button"
                                           className="chat-attachment-pdf__btn chat-attachment-pdf__btn--download"
+                                          onClick={() => void baixarPdf(pdf)}
                                         >
                                           <Icon name="download" />
                                           <span>Baixar</span>
-                                        </a>
+                                        </button>
                                       </div>
                                     </div>
                                   ))}
@@ -986,7 +1517,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                       />
                     </div>
                     <div className="chat-form-actions">
-                      {activeChat && (
+                      {activeChat && !UUID_REGEX.test(activeChat.id) && (
                         <button
                           type="button"
                           className="button button--secondary button--small chat-sim-btn"
@@ -996,17 +1527,25 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                           Simular Resposta
                         </button>
                       )}
+                      {(activeChat?.anuncioEstadoComercial === "VENDIDO" ||
+                        activeChat?.anuncioEstadoComercial === "CANCELADO") && (
+                        <span style={{ fontSize: "0.8125rem", color: "#b45309", fontWeight: 500 }}>
+                          Anúncio encerrado ({activeChat.anuncioEstadoComercial}) — envio bloqueado.
+                        </span>
+                      )}
                       <button
                         type="submit"
                         className="button button--primary button--large chat-send-btn"
                         disabled={
                           (!novoTexto.trim() && pendingAttachments.length === 0) ||
                           isSending ||
-                          isProcessingFile
+                          isProcessingFile ||
+                          activeChat?.anuncioEstadoComercial === "VENDIDO" ||
+                          activeChat?.anuncioEstadoComercial === "CANCELADO"
                         }
                         aria-label="Enviar mensagem"
                       >
-                        <span>{isProcessingFile ? "Processando..." : "Enviar"}</span>
+                        <span>{isProcessingFile ? "Processando..." : isSending ? "Enviando..." : "Enviar"}</span>
                         <Icon name="arrow" />
                       </button>
                     </div>

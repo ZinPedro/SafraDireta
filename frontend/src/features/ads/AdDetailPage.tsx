@@ -40,6 +40,8 @@ import {
   responderSolicitacaoAcesso,
 } from "./adsStorage";
 import type { PublicProducerProfile } from "./adsStorage";
+import { apiObterLocalizacaoAnuncio } from "./adsApi";
+import type { LocalizacaoAproximadaApi } from "./adsApi";
 import { ViewAdDocumentModal } from "./ViewAdDocumentModal";
 import { RequestAdAccessModal } from "./RequestAdAccessModal";
 import { CloseAdModal } from "./CloseAdModal";
@@ -65,6 +67,7 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
   const { session } = useAuth();
   const [anuncio, setAnuncio] = useState<MarketplaceAd | null>(null);
   const [producerProfile, setProducerProfile] = useState<PublicProducerProfile | null>(null);
+  const [localizacaoApi, setLocalizacaoApi] = useState<LocalizacaoAproximadaApi | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedMedia, setSelectedMedia] = useState<number | "video">(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -243,6 +246,17 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
           obterPerfilProdutorPublico(resultado.vendedorId).then((perfil) => {
             if (isMounted) setProducerProfile(perfil);
           });
+          if (resultado.status === "ATIVO") {
+            apiObterLocalizacaoAnuncio(resultado.id)
+              .then((loc) => {
+                if (isMounted) setLocalizacaoApi(loc);
+              })
+              .catch(() => {
+                /* fallback usa cidade/uf do proprio anuncio */
+              });
+          } else {
+            setLocalizacaoApi(null);
+          }
         }
       })
       .finally(() => {
@@ -1000,9 +1014,10 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
               </h2>
               <div className="ad-detail-location-block">
                 <LocationMapEmbed
-                  cidade={anuncio.cidade}
-                  uf={anuncio.uf}
-                  regiaoAproximada={anuncio.regiaoAproximada}
+                  cidade={localizacaoApi?.cidade || anuncio.cidade}
+                  uf={localizacaoApi?.uf || anuncio.uf}
+                  regiaoAproximada={localizacaoApi?.regiaoAproximada || anuncio.regiaoAproximada}
+                  coordenadas={localizacaoApi?.coordenadas ?? null}
                   altura={320}
                 />
                 <div className="ad-location-logistic-tips">

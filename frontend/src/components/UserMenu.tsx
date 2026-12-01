@@ -7,6 +7,7 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { obterFavoritosIds } from "../features/ads/favoritesStorage";
 import { CHATS_STORAGE_KEY, obterTotalNaoLidas } from "../features/chat/chatStorage";
+import { apiObterTotalNaoLidasChat } from "../features/chat/chatApi";
 import "./UserMenu.css";
 
 export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
@@ -40,14 +41,27 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   }, [open]);
 
   useEffect(() => {
+    let mounted = true;
     const handleUpdate = () => {
       if (session?.conta?.id) {
         setFavCount(obterFavoritosIds(session.conta.id).length);
       }
     };
     const handleChatUpdate = () => {
-      if (session?.conta?.id) {
-        setChatCount(obterTotalNaoLidas(session.conta.id));
+      const userId = session?.conta?.id;
+      const token = session?.token;
+      if (!userId) return;
+      const localCount = obterTotalNaoLidas(userId);
+      if (token && !token.startsWith("admin-")) {
+        apiObterTotalNaoLidasChat(token)
+          .then((apiCount) => {
+            if (mounted) setChatCount(apiCount + localCount);
+          })
+          .catch(() => {
+            if (mounted) setChatCount(localCount);
+          });
+      } else {
+        setChatCount(localCount);
       }
     };
     const handleStorage = (event: StorageEvent) => {
@@ -55,10 +69,12 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
         handleChatUpdate();
       }
     };
+    handleChatUpdate();
     window.addEventListener("safra:favorites-updated", handleUpdate);
     window.addEventListener("safra:chat-updated", handleChatUpdate);
     window.addEventListener("storage", handleStorage);
     return () => {
+      mounted = false;
       window.removeEventListener("safra:favorites-updated", handleUpdate);
       window.removeEventListener("safra:chat-updated", handleChatUpdate);
       window.removeEventListener("storage", handleStorage);

@@ -9,8 +9,9 @@ import {
   getNotificationIcon,
   getNotificationToneClass,
   listarNotificacoes,
-  marcarComoLida,
-  marcarTodasComoLidas,
+  marcarComoLidaAsync,
+  marcarTodasComoLidasAsync,
+  sincronizarNotificacoesComBackend,
 } from "./notificationsStorage";
 import type {
   AppNotification,
@@ -46,16 +47,29 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
   }
 
   useEffect(() => {
-    const sync = () => {
+    let mounted = true;
+    const syncLocal = () => {
       if (userId) {
         setNotifications(listarNotificacoes(userId));
       } else {
         setNotifications([]);
       }
     };
-    window.addEventListener("safra:notification-updated", sync);
-    return () => window.removeEventListener("safra:notification-updated", sync);
-  }, [userId]);
+
+    if (userId && session?.token) {
+      void sincronizarNotificacoesComBackend(userId, session.token, "TODAS").then((res) => {
+        if (mounted && res) {
+          setNotifications(res.itens);
+        }
+      });
+    }
+
+    window.addEventListener("safra:notification-updated", syncLocal);
+    return () => {
+      mounted = false;
+      window.removeEventListener("safra:notification-updated", syncLocal);
+    };
+  }, [userId, session?.token]);
 
   if (!session) {
     return (
@@ -109,7 +123,7 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
 
   function handleOpenNotification(notif: AppNotification) {
     if (userId) {
-      marcarComoLida(notif.id, userId);
+      void marcarComoLidaAsync(notif.id, userId, session?.token);
     }
     navigate(notif.linkDestino);
   }
@@ -136,7 +150,7 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
             <button
               type="button"
               className="button button--outline button--small"
-              onClick={() => marcarTodasComoLidas(userId)}
+              onClick={() => userId && void marcarTodasComoLidasAsync(userId, session?.token)}
             >
               <Icon name="check" />
               <span>Marcar todas como lidas</span>

@@ -9,6 +9,9 @@ import {
   loginAdminApi,
   listarEmpresasPendentesApi,
   suspenderContaApi,
+  listarProdutoresAdminApi,
+  obterFichaProdutorAdminApi,
+  auditarProdutorAdminApi,
 } from "./adminApi";
 import { criarNotificacao } from "../notifications/notificationsStorage";
 
@@ -2702,6 +2705,239 @@ export function obterSeloVerificadoProdutorExplicito(
 
 export function obterSeloVerificadoProdutor(produtorId?: string | null): boolean {
   return Boolean(obterSeloVerificadoProdutorExplicito(produtorId));
+}
+
+function isRealAdminSession(session = getSession()): session is NonNullable<ReturnType<typeof getSession>> {
+  return Boolean(
+    session?.token &&
+      session.conta?.tipo === "ADMIN" &&
+      !session.token.startsWith("admin-")
+  );
+}
+
+export async function listarProdutoresAdminAsync(): Promise<ProducerGovernanceRecord[]> {
+  const localList = listarProdutoresAdmin();
+  const session = getSession();
+  if (!isRealAdminSession(session)) {
+    return localList;
+  }
+
+  const res = await listarProdutoresAdminApi(session.token, { tamanho: 50 });
+  if (!res.ok || !Array.isArray(res.data?.itens)) {
+    return localList;
+  }
+
+  const atualizada = [...localList];
+  let modificado = false;
+
+  for (const item of res.data.itens) {
+    const idx = atualizada.findIndex((p) => p.id === item.id);
+    if (idx === -1) {
+      modificado = true;
+      atualizada.unshift({
+        id: item.id,
+        tipoDocumento: item.tipoDocumento,
+        nome: item.nome,
+        farmName: item.farmName || `Propriedade de ${item.nome}`,
+        documento: item.documento || "—",
+        email: "—",
+        cidade: item.cidade || "—",
+        uf: item.uf || "—",
+        dataEntrada: item.dataEntrada || new Date().toISOString(),
+        estado: item.estado,
+        revisadoPeloAdmin: Boolean(item.revisadoPeloAdmin),
+        historicoPunicoes: [],
+      });
+    } else {
+      const existing = atualizada[idx];
+      const nextFarm = item.farmName || existing.farmName;
+      const nextCity = item.cidade || existing.cidade;
+      const nextUf = item.uf || existing.uf;
+      if (
+        existing.nome !== item.nome ||
+        existing.farmName !== nextFarm ||
+        existing.cidade !== nextCity ||
+        existing.uf !== nextUf ||
+        existing.estado !== item.estado ||
+        Boolean(existing.revisadoPeloAdmin) !== Boolean(item.revisadoPeloAdmin)
+      ) {
+        modificado = true;
+        atualizada[idx] = {
+          ...existing,
+          nome: item.nome || existing.nome,
+          farmName: nextFarm,
+          cidade: nextCity,
+          uf: nextUf,
+          estado: item.estado,
+          revisadoPeloAdmin: Boolean(item.revisadoPeloAdmin),
+        };
+      }
+    }
+  }
+
+  if (modificado) {
+    salvarProdutoresAdmin(atualizada);
+  }
+  return atualizada;
+}
+
+export async function obterFichaProdutorAdminAsync(
+  produtorId: string
+): Promise<ProducerFullProfileData | null> {
+  const localFicha = obterFichaCompletaProdutor(produtorId);
+  const session = getSession();
+  if (!isRealAdminSession(session)) {
+    return localFicha;
+  }
+
+  const res = await obterFichaProdutorAdminApi(produtorId, session.token);
+  if (!res.ok) {
+    return localFicha;
+  }
+
+  const api = res.data;
+  const localBadge = obterSeloVerificadoProdutorExplicito(produtorId);
+  const hasVerifiedBadge =
+    localBadge !== undefined ? localBadge : Boolean(api.seloVerificado);
+
+  const formattedDoc =
+    api.tipoDocumento === "CNPJ"
+      ? formatDigitsCnpj(api.documento || "")
+      : formatDigitsCpf(api.documento || "");
+
+  const ficha: ProducerFullProfileData = {
+    id: api.id,
+    tipoDocumento: api.tipoDocumento,
+    nome: api.nome,
+    documento: formattedDoc || localFicha?.documento || "—",
+    email: api.email || localFicha?.email || "—",
+    telefone: api.telefone ? formatPhoneDisplay(api.telefone) : localFicha?.telefone || "Não informado",
+    avatarUrl: api.avatarUrl || localFicha?.avatarUrl,
+    dataEntrada: api.dataEntrada,
+    estado: api.estado,
+    revisadoPeloAdmin: Boolean(api.revisadoPeloAdmin),
+    auditadoEm: api.auditadoEm || undefined,
+    auditadoPor: api.auditadoPor || undefined,
+    observacoesAuditoria: api.observacoesAuditoria || undefined,
+    hasVerifiedBadge,
+    seloVerificadoEm: localFicha?.seloVerificadoEm,
+    seloVerificadoPor: localFicha?.seloVerificadoPor,
+    farmName: api.farmName || localFicha?.farmName || `Propriedade de ${api.nome}`,
+    bio: api.bio || localFicha?.bio,
+    endereco: {
+      cep: formatCepDisplay(api.endereco?.cep || localFicha?.endereco?.cep),
+      logradouro: api.endereco?.logradouro || localFicha?.endereco?.logradouro || "—",
+      numero: api.endereco?.numero || localFicha?.endereco?.numero || "S/N",
+      complemento: api.endereco?.complemento || localFicha?.endereco?.complemento,
+      bairro: api.endereco?.bairro || localFicha?.endereco?.bairro || "—",
+      cidade: api.endereco?.cidade || localFicha?.endereco?.cidade || "—",
+      uf: api.endereco?.uf || localFicha?.endereco?.uf || "—",
+    },
+    hasOwnTransport: Boolean(api.hasOwnTransport),
+    categories: api.categories?.length ? api.categories : localFicha?.categories || [],
+    totalAnuncios: api.totalAnuncios,
+    anunciosAtivos: api.anunciosAtivos,
+    anunciosPausados: api.anunciosPausados,
+    anunciosBloqueados: api.anunciosBloqueados,
+    isPJ: Boolean(api.isPJ),
+    pjEmpresaId: localFicha?.pjEmpresaId,
+    representante: api.representante?.nome
+      ? {
+          nome: api.representante.nome,
+          cpf: api.representante.cpf ? formatDigitsCpf(api.representante.cpf) : "—",
+          vinculo: api.representante.vinculo || "Representante Legal",
+        }
+      : localFicha?.representante,
+    documentosStatus: localFicha?.documentosStatus,
+  };
+
+  // Sincroniza dados completos no registro local da listagem
+  try {
+    const lista = listarProdutoresAdmin();
+    const atualizado = lista.map((p) => {
+      if (p.id !== api.id) return p;
+      return {
+        ...p,
+        nome: ficha.nome,
+        documento: ficha.documento,
+        email: ficha.email,
+        farmName: ficha.farmName,
+        cidade: ficha.endereco.cidade,
+        uf: ficha.endereco.uf,
+        estado: ficha.estado,
+        revisadoPeloAdmin: ficha.revisadoPeloAdmin,
+        auditadoEm: ficha.auditadoEm,
+        auditadoPor: ficha.auditadoPor,
+        observacoesAuditoria: ficha.observacoesAuditoria,
+        historicoPunicoes:
+          api.historicoPunicoes && api.historicoPunicoes.length > 0
+            ? api.historicoPunicoes.map((h) => ({
+                id: h.id,
+                tipo: h.tipo as PunishmentHistoryEntry["tipo"],
+                motivo: h.motivo,
+                prazoDias: (h.prazoDias as SuspensionDurationDays) || undefined,
+                suspensoAte: h.suspensoAte || undefined,
+                data: h.data,
+                autor: h.autor || "Administrador",
+              }))
+            : p.historicoPunicoes,
+      };
+    });
+    salvarProdutoresAdmin(atualizado);
+  } catch {
+    /* ignore */
+  }
+
+  return ficha;
+}
+
+export async function auditarProdutorAdminAsync(
+  produtorId: string,
+  revisado: boolean,
+  observacoes?: string
+): Promise<{ lista: ProducerGovernanceRecord[]; syncedBackend: boolean; erro?: string }> {
+  const session = getSession();
+  let syncedBackend = false;
+  let erro: string | undefined;
+  let serverAudit: {
+    revisadoPeloAdmin: boolean;
+    auditadoEm: string;
+    auditadoPor: string;
+    observacoesAuditoria?: string | null;
+  } | null = null;
+
+  if (isRealAdminSession(session)) {
+    const res = await auditarProdutorAdminApi(
+      produtorId,
+      { revisado, observacoes },
+      session.token
+    );
+    if (res.ok) {
+      syncedBackend = true;
+      serverAudit = res.data;
+    } else {
+      erro = res.erro;
+    }
+  }
+
+  const lista = atualizarAuditoriaProdutorAdmin(produtorId, revisado, observacoes);
+  if (serverAudit) {
+    const listaComServer = lista.map((p) =>
+      p.id === produtorId
+        ? {
+            ...p,
+            revisadoPeloAdmin: serverAudit.revisadoPeloAdmin,
+            auditadoEm: serverAudit.auditadoEm,
+            auditadoPor: serverAudit.auditadoPor,
+            observacoesAuditoria: serverAudit.observacoesAuditoria || undefined,
+          }
+        : p
+    );
+    salvarProdutoresAdmin(listaComServer);
+    return { lista: listaComServer, syncedBackend, erro };
+  }
+
+  return { lista, syncedBackend, erro };
 }
 
 function emitirEventoSeloVerificado(produtorId: string, hasVerifiedBadge: boolean): void {

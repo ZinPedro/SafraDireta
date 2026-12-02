@@ -27,3 +27,21 @@ class NovaDenuncia(BaseModel):
         if info.data.get("categoria") in EXIGEM_DESCRICAO and len(v) < MIN_DESCRICAO:
             raise ValueError(f"Para este motivo, detalhe o ocorrido com pelo menos {MIN_DESCRICAO} caracteres.")
         return v
+
+
+class DecisaoModeracao(BaseModel):
+    """Decisao do moderador sobre as denuncias abertas de um anuncio (US038)."""
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    acao: Literal["DESCARTAR", "PAUSAR", "BLOQUEAR"]
+    motivo: str = Field(max_length=2000)
+
+    @field_validator("motivo")
+    @classmethod
+    def _motivo(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 5:
+            raise ValueError("Informe uma justificativa formal com pelo menos 5 caracteres.")
+        if len(v) > MAX_DESCRICAO:
+            raise ValueError(f"A justificativa deve ter no máximo {MAX_DESCRICAO} caracteres.")
+        return v

@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.database import create_pool, get_pool
 from app.errors import registrar_handlers
 
-from app.routers import admin, anuncios, auth, catalogo, categorias, conversas, denuncias, documentos, favoritos, frete, notificacoes, perfis, termos, vendedores
+from app.routers import admin, admin_denuncias, anuncios, auth, catalogo, categorias, conversas, denuncias, documentos, favoritos, frete, notificacoes, perfis, termos, vendedores
 
 
 @asynccontextmanager
@@ -41,6 +41,7 @@ app.add_middleware(
 )
 registrar_handlers(app)
 app.include_router(admin.router)
+app.include_router(admin_denuncias.router)
 app.include_router(auth.router)
 app.include_router(termos.router)
 app.include_router(vendedores.router)

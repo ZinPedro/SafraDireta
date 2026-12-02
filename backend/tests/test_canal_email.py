@@ -58,10 +58,68 @@ def test_falha_de_envio_nao_estoura_e_nao_vaza_o_token(monkeypatch, caplog):
 
 
 def test_sem_smtp_so_escreve_no_log(monkeypatch, caplog):
-    cfg = dataclasses.replace(get_settings(), smtp_host="")
+    cfg = dataclasses.replace(get_settings(), smtp_host="", brevo_api_key="", resend_api_key="")
     monkeypatch.setattr(canal_recuperacao, "get_settings", lambda: cfg)
     _SmtpFalso.enviados = []
     with caplog.at_level(logging.WARNING, logger="safradireta.recuperacao"):
         canal_recuperacao.enviar_link("ana@exemplo.com", "tokabc")
     assert "CANAL DE DESENVOLVIMENTO" in caplog.text
+    assert _SmtpFalso.enviados == []
+
+
+def test_com_brevo_envia_via_http_sem_usar_smtp(monkeypatch):
+    chamadas = []
+
+    class _RespFalsa:
+        def raise_for_status(self):
+            pass
+
+    def _post_falso(url, headers=None, json=None, timeout=None):
+        chamadas.append((url, headers, json))
+        return _RespFalsa()
+
+    cfg = dataclasses.replace(
+        get_settings(),
+        brevo_api_key="xkeysib-teste",
+        resend_api_key="",
+        smtp_host="smtp.teste",
+        smtp_from="SafraDireta <app@teste.com>",
+    )
+    monkeypatch.setattr(canal_recuperacao, "get_settings", lambda: cfg)
+    monkeypatch.setattr(canal_recuperacao.httpx, "post", _post_falso)
+    _SmtpFalso.enviados = []
+
+    canal_recuperacao.enviar_link("ana@exemplo.com", "tok-brevo")
+    assert len(chamadas) == 1
+    assert chamadas[0][0] == "https://api.brevo.com/v3/smtp/email"
+    assert "/recuperar-senha?token=tok-brevo" in chamadas[0][2]["textContent"]
+    assert _SmtpFalso.enviados == []
+
+
+def test_com_resend_envia_via_http_sem_usar_smtp(monkeypatch):
+    chamadas = []
+
+    class _RespFalsa:
+        def raise_for_status(self):
+            pass
+
+    def _post_falso(url, headers=None, json=None, timeout=None):
+        chamadas.append((url, headers, json))
+        return _RespFalsa()
+
+    cfg = dataclasses.replace(
+        get_settings(),
+        brevo_api_key="",
+        resend_api_key="re_teste",
+        smtp_host="smtp.teste",
+        smtp_from="SafraDireta <app@teste.com>",
+    )
+    monkeypatch.setattr(canal_recuperacao, "get_settings", lambda: cfg)
+    monkeypatch.setattr(canal_recuperacao.httpx, "post", _post_falso)
+    _SmtpFalso.enviados = []
+
+    canal_recuperacao.enviar_link("ana@exemplo.com", "tok-resend")
+    assert len(chamadas) == 1
+    assert chamadas[0][0] == "https://api.resend.com/emails"
+    assert "/recuperar-senha?token=tok-resend" in chamadas[0][2]["text"]
     assert _SmtpFalso.enviados == []

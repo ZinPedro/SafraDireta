@@ -27,6 +27,8 @@ class Settings:
     smtp_user: str
     smtp_password: str
     smtp_from: str
+    brevo_api_key: str = ""
+    resend_api_key: str = ""
 
 
 @lru_cache(maxsize=1)
@@ -52,10 +54,12 @@ def get_settings() -> Settings:
     # Base do link de recuperacao de senha e validade do token, em minutos.
     frontend_url=os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/"),
     recuperacao_minutos=int(os.environ.get("RECUPERACAO_MINUTOS", "30")),
-    # Envio de e-mail (SMTP). Sem SMTP_HOST, o link so aparece no log (modo de desenvolvimento).
+    # Envio de e-mail (SMTP ou API HTTP para ambientes que bloqueiam portas SMTP).
     smtp_host=os.environ.get("SMTP_HOST", "").strip(),
     smtp_port=int(os.environ.get("SMTP_PORT", "587")),
     smtp_user=os.environ.get("SMTP_USER", "").strip(),
     smtp_password=os.environ.get("SMTP_PASSWORD", ""),
     smtp_from=os.environ.get("SMTP_FROM", "").strip(),
+    brevo_api_key=os.environ.get("BREVO_API_KEY", "").strip(),
+    resend_api_key=os.environ.get("RESEND_API_KEY", "").strip(),
 )

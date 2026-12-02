@@ -20,6 +20,13 @@ class Settings:
     sessao_horas: int
     upload_dir: Path
     anexo_secret: bytes
+    frontend_url: str
+    recuperacao_minutos: int
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
 
 
 @lru_cache(maxsize=1)
@@ -42,4 +49,13 @@ def get_settings() -> Settings:
         os.environ.get("ANEXO_SECRET")
         or "safradireta-anexo:" + os.environ.get("PGPASSWORD", "dev")
     ).encode(),
+    # Base do link de recuperacao de senha e validade do token, em minutos.
+    frontend_url=os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/"),
+    recuperacao_minutos=int(os.environ.get("RECUPERACAO_MINUTOS", "30")),
+    # Envio de e-mail (SMTP). Sem SMTP_HOST, o link so aparece no log (modo de desenvolvimento).
+    smtp_host=os.environ.get("SMTP_HOST", "").strip(),
+    smtp_port=int(os.environ.get("SMTP_PORT", "587")),
+    smtp_user=os.environ.get("SMTP_USER", "").strip(),
+    smtp_password=os.environ.get("SMTP_PASSWORD", ""),
+    smtp_from=os.environ.get("SMTP_FROM", "").strip(),
 )

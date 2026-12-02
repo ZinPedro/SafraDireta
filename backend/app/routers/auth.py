@@ -3,8 +3,9 @@ from psycopg import Connection
 
 from app.database import get_connection
 from app.deps import conta_autenticada
-from app.schemas.auth import AlterarEmail, EditarPerfil, LoginEntrada, MeResposta, RegistroPF, SessaoResposta
-from app.services import auth_service
+from app.schemas.auth import (AlterarEmail, EditarPerfil, LoginEntrada, MeResposta, RedefinirSenha,
+                              RegistroPF, SessaoResposta, SolicitarRecuperacao)
+from app.services import auth_service, recuperacao_service
 from app.schemas.pj import RegistroPJ
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticação"])
@@ -62,6 +63,26 @@ def registrar_empresa(
     conn: Connection = Depends(get_connection),
 ):
     return auth_service.registrar_pj(conn, dados)
+
+
+@router.post(
+    "/esqueci-senha",
+    summary="Solicitar link de recuperação de senha (US007)",
+    description="Público. A resposta é a mesma para e-mail cadastrado ou não. O link expira e vale uma vez.",
+)
+def esqueci_senha(dados: SolicitarRecuperacao, request: Request, conn: Connection = Depends(get_connection)):
+    ip = request.client.host if request.client else "desconhecido"
+    return recuperacao_service.solicitar(conn, dados.email, ip)
+
+
+@router.post(
+    "/redefinir-senha",
+    summary="Redefinir a senha com o token do link (US007)",
+    description="Público. Consome o token, troca a senha e encerra todas as sessões da conta.",
+)
+def redefinir_senha(dados: RedefinirSenha, request: Request, conn: Connection = Depends(get_connection)):
+    ip = request.client.host if request.client else "desconhecido"
+    return recuperacao_service.redefinir(conn, dados.token, dados.senha, ip)
 
 
 perfil_router = APIRouter(prefix="/api/perfil", tags=["Perfil"])

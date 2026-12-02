@@ -444,7 +444,7 @@ Exige a migration `14_sprint5.sql`. Erros no formato padrão `{erro: {codigo, me
 
 * `POST /api/auth/esqueci-senha` com `{email}` devolve sempre `200 {ok: true, mensagem}`, com a mesma resposta para e-mail cadastrado ou não. Limite de tentativas por e-mail e por IP (429). Cada pedido novo invalida o link anterior. Só contas ativas PF e PJ recebem o link.
 * `POST /api/auth/redefinir-senha` com `{token, novaSenha}` (aceita também `password`). Troca a senha, encerra todas as sessões e devolve `200 {ok: true, mensagem}`. Token inventado, expirado ou já usado dá `400 TOKEN_INVALIDO`. Senha curta dá 422.
-* O link vale `RECUPERACAO_MINUTOS` (padrão 30) e aponta para `FRONTEND_URL/recuperar-senha?token=...`. O banco guarda só o digest do token. **Ainda não há envio de e-mail**: o canal de desenvolvimento só escreve o link no log do servidor. Para testar, copie o link do log.
+* O link vale `RECUPERACAO_MINUTOS` (padrão 30) e aponta para `FRONTEND_URL/recuperar-senha?token=...`. O banco guarda só o digest do token. O link é enviado por e-mail via SMTP quando `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` estão no `.env` (veja `.env.example`). Sem `SMTP_HOST`, o link só aparece no log do servidor, para desenvolvimento. Falha de envio não muda a resposta da API.
 
 **US-022 distância no catálogo (público)**, parâmetros novos em `GET /api/anuncios`
 
@@ -485,7 +485,7 @@ Exige a migration `14_sprint5.sql`. Erros no formato padrão `{erro: {codigo, me
 3. Frete: "vendedor usa transporte próprio" e "registrar valor no pedido" não existem no back, porque ainda não há pedido.
 4. Revogar selo não notifica, pois o front não tem esse tipo. Decisão improcedente não notifica o denunciante, como no front.
 5. Decisão por anúncio (todas as denúncias abertas), como o painel do front. A modelagem fala em uma linha por decisão.
-6. O e-mail de recuperação é só log em desenvolvimento. Falta escolher o provedor de envio.
+6. O e-mail de recuperação sai por SMTP e depende do `.env` de quem roda o back. O link usa `FRONTEND_URL`, que em desenvolvimento é `localhost` e só abre na máquina de quem roda o sistema.
 
 ## 7. Resumo por historia
 

@@ -436,6 +436,57 @@ Só contas administrativas (sem token 401, conta comum 403). Exige a migration `
 * Conta que não é produtor (sem habilitação), administrativa ou inexistente dá 404.
 * Os erros destas rotas seguem o formato padrão `{erro: {codigo, mensagem, campos}}`.
 
+### Sprint 5: recuperação, distância, frete, selo, denúncia e moderação   [IMPLEMENTADO]
+
+Exige a migration `14_sprint5.sql`. Erros no formato padrão `{erro: {codigo, mensagem, campos}}`.
+
+**US-007 recuperação de acesso (público)**
+
+* `POST /api/auth/esqueci-senha` com `{email}` devolve sempre `200 {ok: true, mensagem}`, com a mesma resposta para e-mail cadastrado ou não. Limite de tentativas por e-mail e por IP (429). Cada pedido novo invalida o link anterior. Só contas ativas PF e PJ recebem o link.
+* `POST /api/auth/redefinir-senha` com `{token, novaSenha}` (aceita também `password`). Troca a senha, encerra todas as sessões e devolve `200 {ok: true, mensagem}`. Token inventado, expirado ou já usado dá `400 TOKEN_INVALIDO`. Senha curta dá 422.
+* O link vale `RECUPERACAO_MINUTOS` (padrão 30) e aponta para `FRONTEND_URL/recuperar-senha?token=...`. O banco guarda só o digest do token. **Ainda não há envio de e-mail**: o canal de desenvolvimento só escreve o link no log do servidor. Para testar, copie o link do log.
+
+**US-022 distância no catálogo (público)**, parâmetros novos em `GET /api/anuncios`
+
+* `origemUf` sozinho filtra pela UF do lote. `origemCidade` com `origemUf` ativa a distância municipal. `raio` em km (maior que 0, até 20000, inclusivo) só vale com a cidade. `ordem=menor_distancia` ordena por km, com lotes sem coordenada por último. Sem origem conhecida, `menor_distancia` cai em `recentes` e nada dá erro.
+* Cada item traz `distanciaKm` (inteiro) quando há origem conhecida, e a resposta traz `origemConhecida: bool`. Com raio ativo, lotes sem coordenada ficam de fora. O endereço de retirada nunca aparece.
+
+**US-041 simulação de frete (exige login)**
+
+* `POST /api/anuncios/{id}/frete` com `{modalidade: "FOB"|"SAFRALOG", destinoCidade, destinoUf}`. FOB é retirada na origem: total 0 e `quote: null`. SafraLog exige cidade e UF de destino conhecidas e o servidor recalcula tudo, sem aceitar valor do cliente. Grava a última simulação por comprador e anúncio.
+* Resposta: `{anuncioId, modalidade, destinoCidade, destinoUf, valorTotalFrete, quote, atualizadoEm}`. Em `quote`: `transportadora, distanciaGeodesicaKm, distanciaRodoviariaKm, tipoVeiculo, numeroViagens, custoBaseViagens, margemOperacional, freteOperacional, seguroCarga, taxaPlataforma, valorTotalFrete, prazoEstimado, impactoUnitario, unidadeImpacto, pisoMinimoAplicado`.
+* `GET /api/anuncios/{id}/frete` devolve a última simulação do usuário, ou `null`.
+* 403 para conta administrativa e para o dono do anúncio. 404 para anúncio inexistente ou fora do ar. Não gera pedido nem cobrança.
+
+**US-036 selo de vendedor verificado (só ADMIN)**
+
+* `POST /api/admin/produtores/{contaId}/selo` devolve 201 `{seloVerificado: true, seloVerificadoEm, seloVerificadoPor}`. Só vendedor habilitado e sem banimento. Conceder duas vezes dá 409. Audita (`ADMIN_SELO_CONCEDIDO`) e notifica o vendedor (`VERIFIED_BADGE_GRANTED`).
+* `DELETE /api/admin/produtores/{contaId}/selo` revoga e devolve `{seloVerificado: false, revogadoEm}`. Audita (`ADMIN_SELO_REVOGADO`). Não notifica.
+* O selo é por período: revogar fecha o período e uma nova concessão abre outro. Leitura pública: `hasVerifiedBadge` em cada item do catálogo e no detalhe, `seloVerificado` em `vendedor` no detalhe e no perfil público. A ficha admin traz `seloVerificado`, `seloVerificadoEm` e `seloVerificadoPor`.
+
+**US-037 denúncia de anúncio (exige login)**
+
+* `POST /api/anuncios/{id}/denuncias` com `{categoria, descricao?}` devolve 201 `{id, protocolo, anuncioId, categoria, status, criadoEm, mensagem}`. Protocolo `DEN-AAAA-XXXXXXXX`. Descrição até 600 caracteres e mínimo de 15 para `OUTRO` e `SUSPEITA_FRAUDE`.
+* Regras: administrador 403, anúncio próprio 403, anúncio inexistente ou rascunho 404, anúncio que não está ativo e liberado 409, denúncia aberta da mesma conta no mesmo anúncio 409 (com o protocolo existente). Depois de concluída, a conta pode denunciar de novo.
+* `GET /api/anuncios/{id}/denuncias/minha` devolve a denúncia aberta do usuário ou `null`.
+
+**US-038 moderação de denúncias (só ADMIN)**
+
+* `GET /api/admin/denuncias?filtro=ABERTAS|PROCEDENTES|IMPROCEDENTES|TODAS&pagina=1&tamanho=20` (tamanho até 50). Devolve `{itens, pagina, tamanho, total, totalAbertas}`. Abertas vêm das mais antigas para as mais novas, as demais das mais novas.
+* `GET /api/admin/denuncias/{id}` traz: `id, protocolo, anuncioId, anuncioTitulo, vendedorId, vendedorNome, farmName, denuncianteId, denuncianteNome, categoria, descricao, status, criadoEm, analisadoEm, analisadoPor, decisaoModeracao, anuncioEstadoComercial, anuncioEstadoModeracao`.
+* `POST /api/admin/anuncios/{id}/denuncias/em-analise` passa as pendentes para `EM_ANALISE`. Continuam abertas.
+* `POST /api/admin/anuncios/{id}/denuncias/decisao` com `{acao: "DESCARTAR"|"PAUSAR"|"BLOQUEAR", motivo (5 a 600)}`. A decisão vale para todas as denúncias abertas do anúncio, numa transação só. DESCARTAR encerra como improcedente e não mexe no anúncio. PAUSAR muda o estado comercial para `PAUSADO`. BLOQUEAR muda o estado de moderação para `BLOQUEADO` e preserva o estado comercial. Sem denúncia aberta dá 409.
+* Resposta: `{anuncioId, acao, decisao, denuncias: [{id, protocolo, status}], anuncioEstadoComercial, anuncioEstadoModeracao}`. Audita `ADMIN_DENUNCIA_DECIDIDA`. Procedente notifica o vendedor (`AD_MODERATED`) e cada denunciante (`REPORT_RESOLVED`). Improcedente não notifica ninguém.
+
+**Pontos para alinhar com o front (Pedro)**
+
+1. O front ainda usa armazenamento local para denúncia, moderação, selo e frete. Falta trocar pelas rotas acima.
+2. Coordenadas desconhecidas: o front exclui o lote mesmo sem raio, o back só exclui com raio ativo (como a modelagem).
+3. Frete: "vendedor usa transporte próprio" e "registrar valor no pedido" não existem no back, porque ainda não há pedido.
+4. Revogar selo não notifica, pois o front não tem esse tipo. Decisão improcedente não notifica o denunciante, como no front.
+5. Decisão por anúncio (todas as denúncias abertas), como o painel do front. A modelagem fala em uma linha por decisão.
+6. O e-mail de recuperação é só log em desenvolvimento. Falta escolher o provedor de envio.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.
@@ -451,6 +502,7 @@ Só contas administrativas (sem token 401, conta comum 403). Exige a migration `
 * Sprint 4: US-033 (`GET /api/anuncios/{id}/localizacao`).
 * Sprint 4: US-035 (`GET /api/perfis/{contaId}`, filtro `vendedorId` em `GET /api/anuncios`).
 * Sprint 4: US-044 (`GET /api/admin/produtores`, `GET /api/admin/produtores/{contaId}`, `PATCH /api/admin/produtores/{contaId}/auditoria`).
+* Sprint 5: US-007 (`POST /api/auth/esqueci-senha`, `POST /api/auth/redefinir-senha`), US-022 (`origemUf`, `origemCidade`, `raio`, `ordem=menor_distancia` em `GET /api/anuncios`), US-041 (`POST` e `GET /api/anuncios/{id}/frete`), US-036 (`POST` e `DELETE /api/admin/produtores/{contaId}/selo`), US-037 (`POST /api/anuncios/{id}/denuncias`, `GET /api/anuncios/{id}/denuncias/minha`), US-038 (`GET /api/admin/denuncias`, `GET /api/admin/denuncias/{id}`, `POST /api/admin/anuncios/{id}/denuncias/em-analise`, `POST /api/admin/anuncios/{id}/denuncias/decisao`).
 * Sprint 2: US010 e US011 (`POST /api/vendedor/anuncios`, `GET /api/categorias`), US012 (`/midias`), US014 (`GET` e `PATCH /api/vendedor/anuncios/{id}`), US015 (`/pausar` e `/reativar`), US018 (`GET /api/anuncios`) e US019 (`GET /api/anuncios/{id}`).
 
 ## 8. Decisoes em aberto

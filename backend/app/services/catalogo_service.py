@@ -7,6 +7,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 from app.errors import nao_encontrado
 from app.services import distancia
+from app.services.selo_sql import selo_vigente_sql
 from app.services.anuncio_service import obter_anuncio
 
 # Regra de visibilidade publica padrao da Sprint 3
@@ -172,7 +173,8 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         f"""{cte}SELECT a.id, a.titulo, a.descricao, a.preco_lote, a.peso_total_kg, a.modo_preco, a.publicado_em,
                    p.nome AS produto, c.nome AS categoria_nome, l.municipio_publico, l.uf_publica, l.regiao_publica,
                    la.quantidade_animais, lg.cultura, lg.quantidade AS sacas, m.id AS capa_id,
-                   {"d.km" if origem else "NULL::integer"} AS distancia_km
+                   {"d.km" if origem else "NULL::integer"} AS distancia_km,
+                   {selo_vigente_sql("a.vendedor_id")} AS selo_verificado
             {de} ORDER BY {clausula_ordem} LIMIT %s OFFSET %s""",
         [*cte_params, *params, tamanho, offset],
     ).fetchall()
@@ -194,6 +196,7 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
             "precoTotal": float(r["preco_lote"]) if r["preco_lote"] is not None else None,
             "pesoTotalKg": float(r["peso_total_kg"]) if r["peso_total_kg"] is not None else None,
             "pricingMode": r["modo_preco"],
+            "hasVerifiedBadge": r["selo_verificado"],
             "publicadoEm": r["publicado_em"],
             "capa": None if r["capa_id"] is None else {"id": str(r["capa_id"]), "url": _url_midia(r["capa_id"])},
         }
@@ -226,9 +229,9 @@ def detalhe_publico(conn: Connection, anuncio_id) -> dict:
     for campo in ("vendedorId", "encerradoEm", "motivoEncerramento", "observacoesEncerramento"):
         anuncio.pop(campo)
     vendedor = conn.execute(
-        """SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome,
+        f"""SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome,
                   COALESCE(pf.avatar_url, e.logo_url) AS avatar_url,
-                  hv.nome_propriedade
+                  hv.nome_propriedade, {selo_vigente_sql("c.id")} AS selo
            FROM safradireta.conta c
            LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
            LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
@@ -242,7 +245,9 @@ def detalhe_publico(conn: Connection, anuncio_id) -> dict:
         "nome": vendedor["nome"] if vendedor else None,
         "avatarUrl": vendedor["avatar_url"] if vendedor else None,
         "nomePropriedade": vendedor["nome_propriedade"] if vendedor else None,
+        "seloVerificado": bool(vendedor and vendedor["selo"]),
     }
+    anuncio["hasVerifiedBadge"] = anuncio["vendedor"]["seloVerificado"]
     for midia in anuncio.get("midias", []):
         midia["url"] = _url_midia(midia["id"])
     return anuncio

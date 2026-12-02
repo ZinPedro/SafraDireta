@@ -17,7 +17,7 @@ from app.schemas.admin import (
     AuditoriaProdutorSchema,
 )
 
-from app.services import admin_moderacao_service
+from app.services import admin_moderacao_service, selo_service
 from app.services.admin_service import (
     autenticar_admin,
     listar_empresas_pendentes,
@@ -141,3 +141,31 @@ def auditar_produtor(
     conn: Connection = Depends(get_connection),
 ):
     return admin_moderacao_service.auditar(conn, admin, conta_id, corpo.revisado, corpo.observacoes)
+
+
+@router.post(
+    "/produtores/{conta_id}/selo",
+    status_code=status.HTTP_201_CREATED,
+    summary="Conceder o selo de vendedor verificado (US036)",
+    description="Só administradores. Exige vendedor habilitado e sem selo vigente. Abre um novo período, "
+                "grava auditoria e notifica o vendedor na mesma transação.",
+)
+def conceder_selo(
+    conta_id: UUID,
+    admin: dict = Depends(exigir_admin),
+    conn: Connection = Depends(get_connection),
+):
+    return selo_service.conceder(conn, admin, conta_id)
+
+
+@router.delete(
+    "/produtores/{conta_id}/selo",
+    summary="Revogar o selo de vendedor verificado (US036)",
+    description="Só administradores. Encerra o período vigente preservando quem concedeu.",
+)
+def revogar_selo(
+    conta_id: UUID,
+    admin: dict = Depends(exigir_admin),
+    conn: Connection = Depends(get_connection),
+):
+    return selo_service.revogar(conn, admin, conta_id)

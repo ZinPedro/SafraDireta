@@ -98,6 +98,7 @@ export interface AnimalLotAd {
   cidade: string;
   uf: string;
   regiaoAproximada?: string;
+  distanciaKm?: number | null;
   fotos?: string[];
   video?: AdVideoItem;
   documentos?: AdDocumentItem[];
@@ -173,6 +174,7 @@ export interface GrainLotAd {
   cidade: string;
   uf: string;
   regiaoAproximada?: string;
+  distanciaKm?: number | null;
   fotos?: string[];
   video?: AdVideoItem;
   documentos?: AdDocumentItem[];

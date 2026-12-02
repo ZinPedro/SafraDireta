@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/authContext";
 import { ADMIN_SECRET_SLUG, routes } from "../../data/site";
@@ -40,14 +40,19 @@ import {
   responderSolicitacaoAcesso,
 } from "./adsStorage";
 import type { PublicProducerProfile } from "./adsStorage";
-import { apiObterLocalizacaoAnuncio } from "./adsApi";
+import {
+  apiCotarFreteAnuncio,
+  apiObterFreteAnuncio,
+  apiObterLocalizacaoAnuncio,
+  apiObterMinhaDenunciaAnuncio,
+} from "./adsApi";
 import type { LocalizacaoAproximadaApi } from "./adsApi";
 import { ViewAdDocumentModal } from "./ViewAdDocumentModal";
 import { RequestAdAccessModal } from "./RequestAdAccessModal";
 import { CloseAdModal } from "./CloseAdModal";
 import { ReportAdModal } from "./ReportAdModal";
 import { obterDenunciaAtivaUsuarioNoAnuncio } from "./adReportsStorage";
-import type { AdReport } from "./adReportsStorage";
+import type { AdReport, AdReportCategory } from "./adReportsStorage";
 import {
   alternarFavoritoStorage,
   verificarIsFavorito,
@@ -106,6 +111,13 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
   const [freightDestCity, setFreightDestCity] = useState(
     initialSavedQuote?.destinoCidade ?? ""
   );
+  const [serverFreightQuote, setServerFreightQuote] = useState<FreightQuote | null>(
+    initialSavedQuote?.quote ?? null
+  );
+  const [freightSyncedBackend, setFreightSyncedBackend] = useState(false);
+  const [freightSaving, setFreightSaving] = useState(false);
+  const [freightApiError, setFreightApiError] = useState<string | null>(null);
+  const lastSyncedFreightKeyRef = useRef<{ adId: string; key: string } | null>(null);
 
   if ((id ?? "") !== prevFreightAdId) {
     setPrevFreightAdId(id ?? "");
@@ -113,6 +125,9 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
     setFreightModality(saved?.modalidade ?? "SAFRALOG");
     setFreightDestUf(saved?.destinoUf ?? "");
     setFreightDestCity(saved?.destinoCidade ?? "");
+    setServerFreightQuote(saved?.quote ?? null);
+    setFreightSyncedBackend(false);
+    setFreightApiError(null);
   }
 
   const { cidade: perfilFreightCidade, uf: perfilFreightUf } = (() => {
@@ -141,12 +156,35 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
     return { cidade: "", uf: "" };
   })();
 
-  const freightQuote: FreightQuote | null =
+  const isUuidAd = Boolean(
+    anuncio?.id &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(anuncio.id)
+  );
+  const isBuyerForFreightApi = Boolean(
+    session?.token &&
+      !session.token.startsWith("admin-") &&
+      session.conta?.tipo !== "ADMIN" &&
+      anuncio &&
+      anuncio.vendedorId !== session.conta?.id &&
+      anuncio.status === "ATIVO" &&
+      isUuidAd
+  );
+
+  const localFreightQuote: FreightQuote | null =
     anuncio &&
     freightModality === "SAFRALOG" &&
     freightDestUf &&
     freightDestCity.trim()
       ? calcularFreteSafraLog(anuncio, freightDestCity, freightDestUf)
+      : null;
+
+  const freightQuote: FreightQuote | null =
+    freightModality === "SAFRALOG"
+      ? serverFreightQuote &&
+        serverFreightQuote.destinoUf.toUpperCase() === freightDestUf.trim().toUpperCase() &&
+        serverFreightQuote.destinoCidade.toLowerCase() === freightDestCity.trim().toLowerCase()
+        ? serverFreightQuote
+        : localFreightQuote
       : null;
 
   const freightCityInvalid = Boolean(
@@ -156,6 +194,45 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
       !freightQuote
   );
 
+  // Carrega a última simulação de frete salva no backend para o comprador autenticado (US-041)
+  useEffect(() => {
+    if (!isBuyerForFreightApi || !anuncio?.id || !session?.token) return;
+    let ativo = true;
+    apiObterFreteAnuncio(anuncio.id, session.token)
+      .then((saved) => {
+        if (!ativo || !saved) return;
+        const nextUf = (saved.destinoUf || "").trim().toUpperCase();
+        const nextCidade = (saved.destinoCidade || "").trim();
+        const nextKey =
+          saved.modalidade === "FOB"
+            ? "FOB"
+            : `SAFRALOG|${nextUf}|${nextCidade.toLowerCase()}`;
+        lastSyncedFreightKeyRef.current = { adId: anuncio.id, key: nextKey };
+        setFreightModality(saved.modalidade);
+        if (nextUf) setFreightDestUf(nextUf);
+        if (nextCidade) setFreightDestCity(nextCidade);
+        setServerFreightQuote((saved.quote as FreightQuote | null) ?? null);
+        setFreightSyncedBackend(true);
+        setFreightApiError(null);
+        salvarCotacaoFrete(anuncio.id, {
+          anuncioId: anuncio.id,
+          modalidade: saved.modalidade,
+          destinoCidade: nextCidade,
+          destinoUf: nextUf,
+          valorTotalFrete: saved.valorTotalFrete,
+          quote: (saved.quote as FreightQuote | null) ?? null,
+          atualizadoEm: saved.atualizadoEm,
+        });
+      })
+      .catch(() => {
+        /* mantém fallback local */
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [isBuyerForFreightApi, anuncio?.id, session?.token]);
+
+  // Persiste a cotação no servidor (quando comprador autenticado) e em cache local
   useEffect(() => {
     if (!anuncio?.id) return;
     if (freightModality === "FOB") {
@@ -168,18 +245,93 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
         quote: null,
         atualizadoEm: new Date().toISOString(),
       });
-    } else if (freightQuote) {
+    } else if (localFreightQuote) {
       salvarCotacaoFrete(anuncio.id, {
         anuncioId: anuncio.id,
         modalidade: "SAFRALOG",
-        destinoCidade: freightQuote.destinoCidade,
-        destinoUf: freightQuote.destinoUf,
-        valorTotalFrete: freightQuote.valorTotalFrete,
-        quote: freightQuote,
+        destinoCidade: localFreightQuote.destinoCidade,
+        destinoUf: localFreightQuote.destinoUf,
+        valorTotalFrete: localFreightQuote.valorTotalFrete,
+        quote: localFreightQuote,
         atualizadoEm: new Date().toISOString(),
       });
     }
-  }, [anuncio?.id, freightModality, freightDestUf, freightDestCity, freightQuote]);
+
+    if (!isBuyerForFreightApi || !session?.token) return;
+    if (freightModality === "SAFRALOG" && (!localFreightQuote || !freightDestUf || !freightDestCity.trim())) {
+      return;
+    }
+
+    const requestKey =
+      freightModality === "FOB"
+        ? "FOB"
+        : `SAFRALOG|${freightDestUf.trim().toUpperCase()}|${freightDestCity.trim().toLowerCase()}`;
+
+    if (
+      lastSyncedFreightKeyRef.current?.adId === anuncio.id &&
+      lastSyncedFreightKeyRef.current?.key === requestKey
+    ) {
+      return;
+    }
+
+    let ativo = true;
+    const timer = window.setTimeout(() => {
+      setFreightSaving(true);
+      setFreightApiError(null);
+      apiCotarFreteAnuncio(
+        anuncio.id,
+        freightModality === "FOB"
+          ? {
+              modalidade: "FOB",
+              ...(freightDestCity.trim() ? { destinoCidade: freightDestCity.trim() } : {}),
+              ...(freightDestUf ? { destinoUf: freightDestUf.trim().toUpperCase() } : {}),
+            }
+          : {
+              modalidade: "SAFRALOG",
+              destinoCidade: freightDestCity.trim(),
+              destinoUf: freightDestUf.trim().toUpperCase(),
+            },
+        session.token
+      )
+        .then((saved) => {
+          if (!ativo) return;
+          lastSyncedFreightKeyRef.current = { adId: anuncio.id, key: requestKey };
+          setServerFreightQuote((saved.quote as FreightQuote | null) ?? null);
+          setFreightSyncedBackend(true);
+          salvarCotacaoFrete(anuncio.id, {
+            anuncioId: anuncio.id,
+            modalidade: saved.modalidade,
+            destinoCidade: saved.destinoCidade,
+            destinoUf: saved.destinoUf,
+            valorTotalFrete: saved.valorTotalFrete,
+            quote: (saved.quote as FreightQuote | null) ?? null,
+            atualizadoEm: saved.atualizadoEm,
+          });
+        })
+        .catch((err) => {
+          if (!ativo) return;
+          setFreightApiError(
+            err instanceof Error ? err.message : "Não foi possível salvar a cotação no servidor."
+          );
+        })
+        .finally(() => {
+          if (ativo) setFreightSaving(false);
+        });
+    }, 350);
+
+    return () => {
+      ativo = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    anuncio?.id,
+    isBuyerForFreightApi,
+    session?.token,
+    freightModality,
+    freightDestUf,
+    freightDestCity,
+    localFreightQuote,
+  ]);
 
   // Estado de Favoritos (US-025)
   const [isFavorito, setIsFavorito] = useState(() =>
@@ -252,19 +404,58 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
   }, [session?.conta?.id, id]);
 
   useEffect(() => {
+    const isUuid = Boolean(
+      id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    );
+    if (!session?.token || session.token.startsWith("admin-") || session.conta?.tipo === "ADMIN" || !id || !isUuid) {
+      return;
+    }
+    let ativo = true;
+    apiObterMinhaDenunciaAnuncio(id, session.token)
+      .then((res) => {
+        if (!ativo) return;
+        if (!res) {
+          setActiveUserReport(null);
+          return;
+        }
+        setActiveUserReport({
+          id: res.id,
+          protocolo: res.protocolo,
+          anuncioId: res.anuncioId || id,
+          anuncioTitulo: anuncio?.titulo || "Anúncio",
+          vendedorId: anuncio?.vendedorId || "",
+          vendedorNome: anuncio?.vendedorNome || "Produtor Rural",
+          farmName: anuncio?.farmName || "Propriedade Rural",
+          denuncianteId: session.conta.id,
+          denuncianteNome: session.conta.nome,
+          categoria: res.categoria as AdReportCategory,
+          descricao: "",
+          status: res.status,
+          criadoEm: res.criadoEm,
+        });
+      })
+      .catch(() => {
+        /* mantém fallback local */
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [session?.token, session?.conta?.id, session?.conta?.nome, session?.conta?.tipo, id, anuncio?.titulo, anuncio?.vendedorId, anuncio?.vendedorNome, anuncio?.farmName]);
+
+  useEffect(() => {
     if (!session?.conta?.id || !id || !anuncio) return;
     const pendingReportId = sessionStorage.getItem("safra_pending_report");
     if (pendingReportId && pendingReportId === id) {
       sessionStorage.removeItem("safra_pending_report");
       const isSellerOwner = anuncio.vendedorId === session.conta.id;
-      const existing = obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id);
+      const existing = activeUserReport || obterDenunciaAtivaUsuarioNoAnuncio(id, session.conta.id);
       if (!isSellerOwner && anuncio.status === "ATIVO" && !existing) {
         queueMicrotask(() => {
           setIsReportModalOpen(true);
         });
       }
     }
-  }, [session, id, anuncio]);
+  }, [session, id, anuncio, activeUserReport]);
 
   function handleAbrirDenuncia() {
     if (!anuncio || anuncio.status !== "ATIVO") return;
@@ -1357,8 +1548,19 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                           </dl>
 
                           <p className="ad-freight-result__saved-note">
-                            <Icon name="check" /> Cotação salva localmente para o fechamento da compra.
+                            <Icon name="check" />{" "}
+                            {freightSaving
+                              ? "Salvando cotação na sua conta..."
+                              : freightSyncedBackend
+                              ? "Cotação salva na sua conta para esta negociação."
+                              : "Cotação salva localmente para o fechamento da compra."}
                           </p>
+                          {freightApiError && (
+                            <p className="market-filter-error" role="alert">
+                              <Icon name="alert" />
+                              <span>{freightApiError}</span>
+                            </p>
+                          )}
                         </div>
                       ) : (
                         !freightCityInvalid && (
@@ -1379,6 +1581,18 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                           </strong>{" "}
                           com frota própria ou transportadora contratada por sua conta.
                         </p>
+                        {freightSaving && (
+                          <small>Registrando modalidade FOB na sua conta...</small>
+                        )}
+                        {!freightSaving && freightSyncedBackend && (
+                          <small>Modalidade FOB salva na sua conta para esta negociação.</small>
+                        )}
+                        {freightApiError && (
+                          <p className="market-filter-error" role="alert">
+                            <Icon name="alert" />
+                            <span>{freightApiError}</span>
+                          </p>
+                        )}
                       </div>
                       <span className="ad-freight-fob-box__price">R$ 0,00</span>
                     </div>

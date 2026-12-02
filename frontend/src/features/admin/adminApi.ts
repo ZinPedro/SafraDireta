@@ -240,6 +240,8 @@ export interface FichaProdutorAdminApi {
   } | null;
   hasOwnTransport: boolean;
   seloVerificado: boolean;
+  seloVerificadoEm?: string | null;
+  seloVerificadoPor?: string | null;
   categories: string[];
   totalAnuncios: number;
   anunciosAtivos: number;
@@ -347,3 +349,152 @@ export async function auditarProdutorAdminApi(
     return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
   }
 }
+
+export async function concederSeloProdutorApi(
+  contaId: string,
+  token: string
+): Promise<
+  | { ok: true; data: { seloVerificado: boolean; seloVerificadoEm: string; seloVerificadoPor: string } }
+  | { ok: false; erro: string }
+> {
+  try {
+    const res = await fetch(`/api/admin/produtores/${contaId}/selo`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao conceder selo verificado.") };
+    }
+    return {
+      ok: true,
+      data: body as { seloVerificado: boolean; seloVerificadoEm: string; seloVerificadoPor: string },
+    };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export async function revogarSeloProdutorApi(
+  contaId: string,
+  token: string
+): Promise<
+  | { ok: true; data: { seloVerificado: boolean; revogadoEm: string } }
+  | { ok: false; erro: string }
+> {
+  try {
+    const res = await fetch(`/api/admin/produtores/${contaId}/selo`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao revogar selo verificado.") };
+    }
+    return {
+      ok: true,
+      data: body as { seloVerificado: boolean; revogadoEm: string },
+    };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export interface DenunciaAdminApi {
+  id: string;
+  protocolo: string;
+  anuncioId: string;
+  anuncioTitulo: string;
+  vendedorId: string;
+  vendedorNome: string;
+  farmName?: string | null;
+  denuncianteId: string;
+  denuncianteNome: string;
+  categoria: string;
+  descricao: string;
+  status: "PENDENTE" | "EM_ANALISE" | "PROCEDENTE" | "IMPROCEDENTE";
+  criadoEm: string;
+  analisadoEm?: string | null;
+  analisadoPor?: string | null;
+  decisaoModeracao?: string | null;
+  anuncioEstadoComercial?: string | null;
+  anuncioEstadoModeracao?: string | null;
+}
+
+export interface ListaDenunciasAdminApiResponse {
+  itens: DenunciaAdminApi[];
+  pagina: number;
+  tamanho: number;
+  total: number;
+  totalAbertas: number;
+}
+
+export async function listarDenunciasAdminApi(
+  token: string,
+  params?: { filtro?: "ABERTAS" | "PROCEDENTES" | "IMPROCEDENTES" | "TODAS"; pagina?: number; tamanho?: number }
+): Promise<{ ok: true; data: ListaDenunciasAdminApiResponse } | { ok: false; erro: string }> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.filtro) qs.set("filtro", params.filtro);
+    if (params?.pagina) qs.set("pagina", String(params.pagina));
+    qs.set("tamanho", String(params?.tamanho ?? 50));
+
+    const res = await fetch(`/api/admin/denuncias?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao carregar fila de denúncias.") };
+    }
+    return { ok: true, data: body as ListaDenunciasAdminApiResponse };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export async function colocarDenunciasEmAnaliseAdminApi(
+  anuncioId: string,
+  token: string
+): Promise<{ ok: true; data: { anuncioId: string; emAnalise: number; abertas: number } } | { ok: false; erro: string }> {
+  try {
+    const res = await fetch(`/api/admin/anuncios/${anuncioId}/denuncias/em-analise`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao colocar denúncias em análise.") };
+    }
+    return {
+      ok: true,
+      data: body as { anuncioId: string; emAnalise: number; abertas: number },
+    };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+
+export async function decidirDenunciasAdminApi(
+  anuncioId: string,
+  payload: { acao: "DESCARTAR" | "PAUSAR" | "BLOQUEAR"; motivo: string },
+  token: string
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; erro: string }> {
+  try {
+    const res = await fetch(`/api/admin/anuncios/${anuncioId}/denuncias/decisao`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, erro: extrairMensagemErro(body, "Falha ao registrar decisão de moderação.") };
+    }
+    return { ok: true, data: (body || {}) as Record<string, unknown> };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : "Erro ao conectar com servidor." };
+  }
+}
+

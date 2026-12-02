@@ -11,7 +11,6 @@ import { obterDocumentosPJDoIndexedDB } from "../corporate-registration/corporat
 import { obterDocumentosProdutorDoIndexedDB } from "../seller-upgrade/producerDocsStorage";
 import {
   agruparDenunciasPorAnuncio,
-  colocarDenunciasEmAnalise,
   listarDenunciasStorage,
   obterLabelCategoriaDenuncia,
 } from "../ads/adReportsStorage";
@@ -26,25 +25,27 @@ import {
   type ProducerFullProfileData,
   type ProducerGovernanceRecord,
   type SuspensionDurationDays,
-  alterarSeloVerificadoEmpresaAdmin,
-  alterarSeloVerificadoProdutorAdmin,
+  alterarSeloVerificadoEmpresaAdminAsync,
+  alterarSeloVerificadoProdutorAdminAsync,
   aprovarEmpresaAdmin,
   auditarProdutorAdminAsync,
   autenticarAdmin,
   banirProdutorAdmin,
   bloquearAnuncioDefinitivo,
+  colocarDenunciasEmAnaliseAdminAsync,
   homologarDocumentoIndividualAdmin,
   homologarDocumentoProdutorAdmin,
   homologarTrocaRepresentanteAdmin,
   indeferirTrocaRepresentanteAdmin,
   liberarAnuncioModeracao,
+  listarDenunciasAdminAsync,
   listarEmpresasAdmin,
   listarEmpresasAdminAsync,
   listarProdutoresAdmin,
   listarProdutoresAdminAsync,
   listarTodosAnunciosAdmin,
   listarTodosAnunciosAdminAsync,
-  moderarAnuncioDenunciadoAdmin,
+  moderarAnuncioDenunciadoAdminAsync,
   obterEmpresaPorIdOuCnpj,
   obterFichaCompletaProdutor,
   obterFichaProdutorAdminAsync,
@@ -159,6 +160,11 @@ export function AdminDashboardPage() {
     listarProdutoresAdminAsync().then((lista) => {
       if (ativo && lista && lista.length > 0) {
         setProdutores(lista);
+      }
+    });
+    listarDenunciasAdminAsync("TODAS").then((res) => {
+      if (ativo && (res.syncedBackend || res.itens.length > 0)) {
+        setReports(res.itens);
       }
     });
     return () => {
@@ -372,6 +378,11 @@ export function AdminDashboardPage() {
     setProdutores(listarProdutoresAdmin());
     listarProdutoresAdminAsync().then(setProdutores);
     setReports(listarDenunciasStorage());
+    listarDenunciasAdminAsync("TODAS").then((res) => {
+      if (res.syncedBackend || res.itens.length > 0) {
+        setReports(res.itens);
+      }
+    });
   };
 
   // ---------------------------------------------------------------------------
@@ -455,23 +466,27 @@ export function AdminDashboardPage() {
     return allGroupedReports.find((g) => g.anuncioId === inspectReportAdId) || null;
   }, [inspectReportAdId, allGroupedReports]);
 
-  const handleColocarDenunciasEmAnalise = (anuncioId: string) => {
-    const atualizadas = colocarDenunciasEmAnalise(
+  const handleColocarDenunciasEmAnalise = async (anuncioId: string) => {
+    const res = await colocarDenunciasEmAnaliseAdminAsync(
       anuncioId,
       session?.conta?.nome || "Auditor de Governança SafraDireta"
     );
-    setReports(atualizadas);
+    if (res.erro) {
+      showToast(`Erro ao atualizar status da denúncia: ${res.erro}`);
+      return;
+    }
+    setReports(res.reports);
     showToast("Protocolos em aberto marcados como EM ANÁLISE.");
   };
 
-  const handleDeliberarDenuncia = (
+  const handleDeliberarDenuncia = async (
     decisao: "PROCEDENTE" | "IMPROCEDENTE",
     acaoAnuncio?: "PAUSAR" | "BLOQUEAR"
   ) => {
     if (!inspectReportAdId) return;
     setReportModerationError(null);
     try {
-      const res = moderarAnuncioDenunciadoAdmin({
+      const res = await moderarAnuncioDenunciadoAdminAsync({
         anuncioId: inspectReportAdId,
         decisao,
         acaoAnuncio,
@@ -479,7 +494,7 @@ export function AdminDashboardPage() {
         operador: session?.conta?.nome || "Auditor de Governança SafraDireta",
       });
       setAnuncios(res.anuncios);
-      setReports(listarDenunciasStorage());
+      setReports(res.reports);
       setReportModerationReason("");
       setInspectReportAdId(null);
 
@@ -835,15 +850,29 @@ export function AdminDashboardPage() {
     );
   };
 
-  const handleToggleSeloProdutor = (produtorId: string, seloAtual?: boolean) => {
+  const handleToggleSeloProdutor = async (produtorId: string, seloAtual?: boolean) => {
     const conceder = !seloAtual;
-    const novaLista = alterarSeloVerificadoProdutorAdmin(produtorId, conceder);
-    setProdutores(novaLista);
+    const res = await alterarSeloVerificadoProdutorAdminAsync(produtorId, conceder);
+    if (res.erro) {
+      showToast(`Não foi possível atualizar o selo no servidor: ${res.erro}`);
+      return;
+    }
+    setProdutores(res.lista);
     setEmpresas(listarEmpresasAdmin());
-    const prodAtualizado = novaLista.find((p) => p.id === produtorId);
+    const prodAtualizado = res.lista.find((p) => p.id === produtorId);
     if (prodAtualizado && inspectProducerTarget?.id === produtorId) {
       setInspectProducerTarget(prodAtualizado);
     }
+    setRemoteProducerFicha((prev) =>
+      prev && prev.id === produtorId
+        ? {
+            ...prev,
+            hasVerifiedBadge: conceder,
+            seloVerificadoEm: res.seloVerificadoEm,
+            seloVerificadoPor: res.seloVerificadoPor,
+          }
+        : prev
+    );
     showToast(
       conceder
         ? "Selo Vendedor Verificado concedido! O produtor foi notificado."
@@ -851,11 +880,15 @@ export function AdminDashboardPage() {
     );
   };
 
-  const handleToggleSeloEmpresa = (empresaId: string, seloAtual?: boolean) => {
+  const handleToggleSeloEmpresa = async (empresaId: string, seloAtual?: boolean) => {
     const conceder = !seloAtual;
-    const novaListaEmp = alterarSeloVerificadoEmpresaAdmin(empresaId, conceder);
-    setEmpresas(novaListaEmp);
-    setProdutores(listarProdutoresAdmin());
+    const res = await alterarSeloVerificadoEmpresaAdminAsync(empresaId, conceder);
+    if (res.erro) {
+      showToast(`Não foi possível atualizar o selo no servidor: ${res.erro}`);
+      return;
+    }
+    setEmpresas(res.empresas);
+    setProdutores(res.produtores);
     showToast(
       conceder
         ? "Selo Vendedor Verificado concedido à empresa! Notificação enviada."

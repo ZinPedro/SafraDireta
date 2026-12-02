@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Icon } from "../../components/Icon";
+import { getSession } from "../../context/session";
 import type { MarketplaceAd } from "./ads.types";
+import { apiCriarDenunciaAnuncio } from "./adsApi";
 import {
   AD_REPORT_CATEGORIES,
   AD_REPORT_MAX_DESC_LENGTH,
@@ -28,6 +30,7 @@ export function ReportAdModal({
   const [categoria, setCategoria] = useState<AdReportCategory | "">("");
   const [descricao, setDescricao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [denunciaCriada, setDenunciaCriada] = useState<AdReport | null>(null);
 
   useEffect(() => {
@@ -43,8 +46,9 @@ export function ReportAdModal({
   const exigeDescricao = Boolean(categoria && categoriaExigeDescricao(categoria));
   const textoLimpo = descricao.trim();
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErro(null);
 
     if (!categoria) {
@@ -56,6 +60,48 @@ export function ReportAdModal({
       setErro(
         `Para este motivo, detalhe o ocorrido com pelo menos ${AD_REPORT_MIN_DESC_LENGTH} caracteres.`
       );
+      return;
+    }
+
+    const session = getSession();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      anuncio.id
+    );
+
+    if (session?.token && !session.token.startsWith("admin-") && isUuid) {
+      setSubmitting(true);
+      try {
+        const res = await apiCriarDenunciaAnuncio(
+          anuncio.id,
+          { categoria, descricao: textoLimpo },
+          session.token
+        );
+        const criada: AdReport = {
+          id: res.id,
+          protocolo: res.protocolo,
+          anuncioId: res.anuncioId || anuncio.id,
+          anuncioTitulo: anuncio.titulo,
+          vendedorId: anuncio.vendedorId,
+          vendedorNome: anuncio.vendedorNome || "Produtor Rural",
+          farmName: anuncio.farmName || "Propriedade Rural",
+          denuncianteId,
+          denuncianteNome,
+          categoria: (res.categoria as AdReportCategory) || categoria,
+          descricao: textoLimpo,
+          status: res.status || "PENDENTE",
+          criadoEm: res.criadoEm || new Date().toISOString(),
+        };
+        setDenunciaCriada(criada);
+        onSuccess(criada);
+      } catch (err) {
+        setErro(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível registrar a denúncia no momento."
+        );
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -222,10 +268,10 @@ export function ReportAdModal({
               <button
                 type="submit"
                 className="button button--primary"
-                disabled={!categoria}
+                disabled={!categoria || submitting}
               >
                 <Icon name="flag" />
-                <span>Enviar Denúncia</span>
+                <span>{submitting ? "Enviando..." : "Enviar Denúncia"}</span>
               </button>
             </div>
           </form>

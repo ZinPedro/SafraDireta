@@ -184,7 +184,8 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     paramRaio !== null &&
     paramRaio !== "" &&
     !isNaN(Number(paramRaio)) &&
-    Number(paramRaio) > 0
+    Number(paramRaio) > 0 &&
+    Number(paramRaio) <= 20000
       ? Number(paramRaio)
       : null;
 
@@ -291,6 +292,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
       cultura: filtroCultura,
       preco_min: filtroPrecoMin,
       preco_max: filtroPrecoMax,
+      origemUf: filtroOrigemUf || undefined,
+      origemCidade: filtroOrigemCidade || undefined,
+      raio: filtroRaioKm,
       ordem: ordenacaoAtiva,
     })
       .then((resultado) => {
@@ -309,6 +313,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     filtroCultura,
     filtroPrecoMin,
     filtroPrecoMax,
+    filtroOrigemUf,
+    filtroOrigemCidade,
+    filtroRaioKm,
     ordenacaoAtiva,
   ]);
 
@@ -436,7 +443,8 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   const pesoNegativo =
     (numDraftPesoMin !== null && numDraftPesoMin < 0) ||
     (numDraftPesoMax !== null && numDraftPesoMax < 0);
-  const raioInvalido = numDraftRaioKm !== null && numDraftRaioKm <= 0;
+  const raioInvalido =
+    numDraftRaioKm !== null && (numDraftRaioKm <= 0 || numDraftRaioKm > 20000);
   const cidadeOrigemInvalida =
     Boolean(draftOrigemUf && draftOrigemCidade.trim()) &&
     obterCoordenadasMunicipio(draftOrigemCidade.trim(), draftOrigemUf) === null;
@@ -813,11 +821,15 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
         return (anuncio.uf || "").trim().toUpperCase() === filtroOrigemUf;
       }
       if (!coordenadasOrigem) return true;
-      const destCoords = obterCoordenadasMunicipio(anuncio.cidade, anuncio.uf);
-      if (!destCoords) return false;
-      const distKm = calcularDistanciaKm(coordenadasOrigem, destCoords);
       if (filtroRaioKm !== null) {
-        return distKm <= filtroRaioKm;
+        let distKm: number | null = null;
+        if (anuncio.distanciaKm !== undefined) {
+          distKm = anuncio.distanciaKm;
+        } else {
+          const destCoords = obterCoordenadasMunicipio(anuncio.cidade, anuncio.uf);
+          distKm = destCoords ? calcularDistanciaKm(coordenadasOrigem, destCoords) : null;
+        }
+        return distKm !== null && distKm <= filtroRaioKm;
       }
       return true;
     })();
@@ -833,6 +845,9 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
 
   const obterDistanciaAnuncioKm = (anuncio: MarketplaceAd): number | null => {
     if (!coordenadasOrigem) return null;
+    if (anuncio.distanciaKm !== undefined) {
+      return anuncio.distanciaKm;
+    }
     const destCoords = obterCoordenadasMunicipio(anuncio.cidade, anuncio.uf);
     if (!destCoords) return null;
     return calcularDistanciaKm(coordenadasOrigem, destCoords);
@@ -1446,6 +1461,7 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                           id="market-origin-radius"
                           type="number"
                           min="1"
+                          max="20000"
                           step="1"
                           className={`market-number-input ${
                             raioInvalido ? "market-number-input--error" : ""
@@ -1490,7 +1506,7 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
                   {raioInvalido && (
                     <p className="market-filter-error" role="alert">
                       <Icon name="alert" />
-                      <span>A distância máxima deve ser maior que zero km.</span>
+                      <span>A distância máxima deve estar entre 1 e 20.000 km.</span>
                     </p>
                   )}
                 </div>

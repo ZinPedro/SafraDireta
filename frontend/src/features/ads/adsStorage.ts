@@ -304,9 +304,11 @@ export function hidratarAnuncioComPerfil<T extends MarketplaceAd>(anuncio: T): T
 
     const localBadge = obterSeloVerificadoProdutorExplicito(anuncio.vendedorId);
     const hasVerifiedBadge =
-      localBadge !== undefined
+      typeof anuncio.hasVerifiedBadge === "boolean"
+        ? anuncio.hasVerifiedBadge
+        : localBadge !== undefined
         ? localBadge
-        : Boolean(anuncio.hasVerifiedBadge ?? parsed?.seller?.hasVerifiedBadge);
+        : Boolean(parsed?.seller?.hasVerifiedBadge);
 
     return {
       ...anuncio,
@@ -409,6 +411,9 @@ export interface FiltrosCatalogoMercado {
   preco_max?: number | null;
   peso_min?: number | null;
   peso_max?: number | null;
+  origemUf?: string;
+  origemCidade?: string;
+  raio?: number | null;
   ordem?: string;
   pagina?: number;
   tamanho?: number;
@@ -427,6 +432,7 @@ export async function listarAnunciosMercado(
   const termoBusca = filtros.q;
 
   let apiItens: MarketplaceAd[] = [];
+  let apiRespondeu = false;
   try {
     const apiFiltros: Record<string, string | number | undefined> = {};
     if (filtros.q && filtros.q.trim()) apiFiltros.q = filtros.q.trim();
@@ -437,12 +443,29 @@ export async function listarAnunciosMercado(
     if (filtros.preco_max !== null && filtros.preco_max !== undefined) apiFiltros.preco_max = filtros.preco_max;
     if (filtros.peso_min !== null && filtros.peso_min !== undefined) apiFiltros.peso_min = filtros.peso_min;
     if (filtros.peso_max !== null && filtros.peso_max !== undefined) apiFiltros.peso_max = filtros.peso_max;
+    if (filtros.origemUf && filtros.origemUf.trim()) {
+      apiFiltros.origemUf = filtros.origemUf.trim().toUpperCase();
+    }
+    if (filtros.origemCidade && filtros.origemCidade.trim()) {
+      apiFiltros.origemCidade = filtros.origemCidade.trim();
+    }
+    if (
+      filtros.origemCidade &&
+      filtros.origemCidade.trim() &&
+      filtros.raio !== null &&
+      filtros.raio !== undefined &&
+      filtros.raio > 0 &&
+      filtros.raio <= 20000
+    ) {
+      apiFiltros.raio = filtros.raio;
+    }
     if (filtros.ordem) apiFiltros.ordem = filtros.ordem;
     if (filtros.pagina) apiFiltros.pagina = filtros.pagina;
-    if (filtros.tamanho) apiFiltros.tamanho = filtros.tamanho;
+    apiFiltros.tamanho = filtros.tamanho ?? 50;
 
     const catalogo = await apiListarCatalogoPublico(apiFiltros);
     if (catalogo?.itens && Array.isArray(catalogo.itens)) {
+      apiRespondeu = true;
       const mapaLocais = new Map(carregarDoStorage().map((a) => [a.id, a]));
       apiItens = catalogo.itens.map((item) =>
         adaptarAnuncioDaApiParaFrontend(item, mapaLocais.get(String(item.id)))
@@ -456,10 +479,16 @@ export async function listarAnunciosMercado(
   const apiIds = new Set(apiItens.map((a) => a.id));
   const locaisAtivos = anunciosLocais.filter((a) => a.status === "ATIVO" && !apiIds.has(a.id));
 
-  const todos = [...apiItens, ...locaisAtivos]
+  const preservarOrdemApi =
+    apiRespondeu && Boolean(filtros.ordem && filtros.ordem !== "recentes");
+
+  const combinados = [...apiItens, ...locaisAtivos]
     .map((a) => hidratarAnuncioComPerfil(a))
-    .filter((a) => a.status === "ATIVO")
-    .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
+    .filter((a) => a.status === "ATIVO");
+
+  const todos = preservarOrdemApi
+    ? combinados
+    : combinados.sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
 
   const resultado = await Promise.all(
     todos.map(async (anuncio) => {
@@ -738,11 +767,10 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
       const apiPerfil = await apiObterPerfilPublico(vendedorId, session?.token);
       const localRaw = localStorage.getItem(`safradireta_mock_profile:${vendedorId}`);
       const parsedLocal = localRaw ? JSON.parse(localRaw) : null;
-      const localBadge = obterSeloVerificadoProdutorExplicito(vendedorId);
       const hasVerifiedBadge =
-        localBadge !== undefined
-          ? localBadge
-          : Boolean(apiPerfil.vendedor?.seloVerificado);
+        apiPerfil.vendedor?.seloVerificado !== undefined
+          ? Boolean(apiPerfil.vendedor.seloVerificado)
+          : Boolean(obterSeloVerificadoProdutorExplicito(vendedorId));
 
       const avatarUrl =
         apiPerfil.avatarUrl ||

@@ -2,8 +2,12 @@ import { getSession, saveSession, updateSession } from "../../context/session";
 import type { MarketplaceAd } from "../ads/ads.types";
 import { obterTodosAnunciosRaw, salvarTodosAnunciosRaw } from "../ads/adsStorage";
 import { obterMidiasDoIndexedDB } from "../ads/adsMediaStorage";
-import { deliberarDenunciasAnuncio } from "../ads/adReportsStorage";
-import type { AdReport } from "../ads/adReportsStorage";
+import {
+  colocarDenunciasEmAnalise,
+  deliberarDenunciasAnuncio,
+  listarDenunciasStorage,
+} from "../ads/adReportsStorage";
+import type { AdReport, AdReportCategory } from "../ads/adReportsStorage";
 import { homologarTrocaRepresentanteDocsNoIndexedDB } from "../corporate-registration/corporateDocsStorage";
 import {
   loginAdminApi,
@@ -12,7 +16,13 @@ import {
   listarProdutoresAdminApi,
   obterFichaProdutorAdminApi,
   auditarProdutorAdminApi,
+  concederSeloProdutorApi,
+  revogarSeloProdutorApi,
+  listarDenunciasAdminApi,
+  colocarDenunciasEmAnaliseAdminApi,
+  decidirDenunciasAdminApi,
 } from "./adminApi";
+import type { DenunciaAdminApi } from "./adminApi";
 import { criarNotificacao } from "../notifications/notificationsStorage";
 
 // ---------------------------------------------------------------------------
@@ -1467,6 +1477,137 @@ export function moderarAnuncioDenunciadoAdmin(params: {
   };
 }
 
+function adaptarDenunciaAdminDaApi(item: DenunciaAdminApi): AdReport {
+  return {
+    id: item.id,
+    protocolo: item.protocolo,
+    anuncioId: item.anuncioId,
+    anuncioTitulo: item.anuncioTitulo || "Anúncio",
+    vendedorId: item.vendedorId,
+    vendedorNome: item.vendedorNome || "Produtor Rural",
+    farmName: item.farmName || "Propriedade Rural",
+    denuncianteId: item.denuncianteId,
+    denuncianteNome: item.denuncianteNome || "Usuário",
+    categoria: item.categoria as AdReportCategory,
+    descricao: item.descricao || "",
+    status: item.status,
+    criadoEm: item.criadoEm,
+    analisadoEm: item.analisadoEm || undefined,
+    analisadoPor: item.analisadoPor || undefined,
+    decisaoModeracao: item.decisaoModeracao || undefined,
+  };
+}
+
+export async function listarDenunciasAdminAsync(
+  filtro: "ABERTAS" | "PROCEDENTES" | "IMPROCEDENTES" | "TODAS" = "TODAS"
+): Promise<{ itens: AdReport[]; syncedBackend: boolean; erro?: string }> {
+  const local = listarDenunciasStorage();
+  const session = getSession();
+  if (!isRealAdminSession(session)) {
+    return { itens: local, syncedBackend: false };
+  }
+
+  const res = await listarDenunciasAdminApi(session.token, { filtro, tamanho: 50 });
+  if (!res.ok) {
+    return { itens: local, syncedBackend: false, erro: res.erro };
+  }
+
+  return {
+    itens: (res.data.itens || []).map(adaptarDenunciaAdminDaApi),
+    syncedBackend: true,
+  };
+}
+
+export async function colocarDenunciasEmAnaliseAdminAsync(
+  anuncioId: string,
+  operador?: string
+): Promise<{ reports: AdReport[]; syncedBackend: boolean; erro?: string }> {
+  const session = getSession();
+  const fallbackOperador =
+    operador || session?.conta?.nome || "Auditor de Governança SafraDireta";
+  if (isRealAdminSession(session)) {
+    const res = await colocarDenunciasEmAnaliseAdminApi(anuncioId, session.token);
+    if (!res.ok) {
+      return { reports: listarDenunciasStorage(), syncedBackend: false, erro: res.erro };
+    }
+    const atual = await listarDenunciasAdminAsync("TODAS");
+    return { reports: atual.itens, syncedBackend: true, erro: atual.erro };
+  }
+
+  const reports = colocarDenunciasEmAnalise(anuncioId, fallbackOperador);
+  return { reports, syncedBackend: false };
+}
+
+export async function moderarAnuncioDenunciadoAdminAsync(params: {
+  anuncioId: string;
+  decisao: "PROCEDENTE" | "IMPROCEDENTE";
+  acaoAnuncio?: "PAUSAR" | "BLOQUEAR";
+  motivo: string;
+  operador?: string;
+}): Promise<{
+  anuncios: MarketplaceAd[];
+  reports: AdReport[];
+  syncedBackend: boolean;
+}> {
+  const { anuncioId, decisao, acaoAnuncio, motivo, operador } = params;
+  const motivoLimpo = motivo.trim();
+
+  if (motivoLimpo.length < 5) {
+    throw new Error("Informe uma justificativa formal com pelo menos 5 caracteres.");
+  }
+  if (motivoLimpo.length > 600) {
+    throw new Error("A justificativa deve ter no máximo 600 caracteres.");
+  }
+
+  const session = getSession();
+  if (isRealAdminSession(session)) {
+    if (decisao === "PROCEDENTE" && !acaoAnuncio) {
+      throw new Error("Selecione a ação sobre o anúncio (Pausar ou Bloquear).");
+    }
+    const acao: "DESCARTAR" | "PAUSAR" | "BLOQUEAR" =
+      decisao === "IMPROCEDENTE" ? "DESCARTAR" : acaoAnuncio || "PAUSAR";
+
+    const res = await decidirDenunciasAdminApi(
+      anuncioId,
+      { acao, motivo: motivoLimpo },
+      session.token
+    );
+    if (!res.ok) {
+      throw new Error(res.erro);
+    }
+
+    if (acao === "PAUSAR") {
+      pausarAnuncioModeracao(anuncioId, motivoLimpo);
+    } else if (acao === "BLOQUEAR") {
+      bloquearAnuncioDefinitivo(anuncioId, motivoLimpo);
+    }
+
+    const [anunciosAtualizados, denunciasAtualizadas] = await Promise.all([
+      listarTodosAnunciosAdminAsync(),
+      listarDenunciasAdminAsync("TODAS"),
+    ]);
+
+    return {
+      anuncios: anunciosAtualizados,
+      reports: denunciasAtualizadas.itens,
+      syncedBackend: true,
+    };
+  }
+
+  const resLocal = moderarAnuncioDenunciadoAdmin({
+    anuncioId,
+    decisao,
+    acaoAnuncio,
+    motivo: motivoLimpo,
+    operador,
+  });
+  return {
+    anuncios: resLocal.anuncios,
+    reports: listarDenunciasStorage(),
+    syncedBackend: false,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Governança de Produtores e Vendedores (Aba 3)
 // ---------------------------------------------------------------------------
@@ -2796,9 +2937,9 @@ export async function obterFichaProdutorAdminAsync(
   }
 
   const api = res.data;
-  const localBadge = obterSeloVerificadoProdutorExplicito(produtorId);
-  const hasVerifiedBadge =
-    localBadge !== undefined ? localBadge : Boolean(api.seloVerificado);
+  const hasVerifiedBadge = Boolean(api.seloVerificado);
+  const seloVerificadoEm = api.seloVerificadoEm || undefined;
+  const seloVerificadoPor = api.seloVerificadoPor || undefined;
 
   const formattedDoc =
     api.tipoDocumento === "CNPJ"
@@ -2820,8 +2961,8 @@ export async function obterFichaProdutorAdminAsync(
     auditadoPor: api.auditadoPor || undefined,
     observacoesAuditoria: api.observacoesAuditoria || undefined,
     hasVerifiedBadge,
-    seloVerificadoEm: localFicha?.seloVerificadoEm,
-    seloVerificadoPor: localFicha?.seloVerificadoPor,
+    seloVerificadoEm,
+    seloVerificadoPor,
     farmName: api.farmName || localFicha?.farmName || `Propriedade de ${api.nome}`,
     bio: api.bio || localFicha?.bio,
     endereco: {
@@ -3108,4 +3249,204 @@ export function alterarSeloVerificadoEmpresaAdmin(
 
   return atualizadas;
 }
+
+export async function alterarSeloVerificadoProdutorAdminAsync(
+  produtorId: string,
+  conceder: boolean,
+  operador?: string
+): Promise<{
+  lista: ProducerGovernanceRecord[];
+  syncedBackend: boolean;
+  seloVerificadoEm?: string;
+  seloVerificadoPor?: string;
+  erro?: string;
+}> {
+  const session = getSession();
+  if (!isRealAdminSession(session)) {
+    const lista = alterarSeloVerificadoProdutorAdmin(produtorId, conceder, operador);
+    const alvo = lista.find((p) => p.id === produtorId);
+    return {
+      lista,
+      syncedBackend: false,
+      seloVerificadoEm: alvo?.seloVerificadoEm,
+      seloVerificadoPor: alvo?.seloVerificadoPor,
+    };
+  }
+
+  const res = conceder
+    ? await concederSeloProdutorApi(produtorId, session.token)
+    : await revogarSeloProdutorApi(produtorId, session.token);
+
+  if (!res.ok) {
+    return {
+      lista: listarProdutoresAdmin(),
+      syncedBackend: false,
+      erro: res.erro,
+    };
+  }
+
+  const agora =
+    conceder && "seloVerificadoEm" in res.data && res.data.seloVerificadoEm
+      ? res.data.seloVerificadoEm
+      : !conceder && "revogadoEm" in res.data && res.data.revogadoEm
+      ? res.data.revogadoEm
+      : new Date().toISOString();
+  const autor =
+    conceder && "seloVerificadoPor" in res.data && res.data.seloVerificadoPor
+      ? res.data.seloVerificadoPor
+      : operador?.trim() || session.conta?.nome || "Auditor de Governança SafraDireta";
+
+  const lista = listarProdutoresAdmin();
+  let targetProd: ProducerGovernanceRecord | null = null;
+  const atualizada = lista.map((p) => {
+    if (p.id !== produtorId) return p;
+    const historicoEntry: PunishmentHistoryEntry = {
+      id: `hist_badge_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      tipo: conceder ? "SELO_VERIFICADO_CONCEDIDO" : "SELO_VERIFICADO_REVOGADO",
+      motivo: conceder
+        ? "Selo de Vendedor Verificado concedido após auditoria documental."
+        : "Selo de Vendedor Verificado revogado pela Governança.",
+      data: agora,
+      autor,
+    };
+    const atualizado: ProducerGovernanceRecord = {
+      ...p,
+      hasVerifiedBadge: conceder,
+      seloVerificadoEm: conceder ? agora : undefined,
+      seloVerificadoPor: conceder ? autor : undefined,
+      historicoPunicoes: [historicoEntry, ...(p.historicoPunicoes || [])],
+    };
+    targetProd = atualizado;
+    return atualizado;
+  });
+
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(ADMIN_PRODUCERS_STORAGE_KEY, JSON.stringify(atualizada));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (targetProd) {
+    const prodRef: ProducerGovernanceRecord = targetProd;
+    try {
+      const empresas = listarEmpresasAdmin();
+      const docDigits = prodRef.documento.replace(/\D/g, "");
+      let mudouPj = false;
+      const empresasAtualizadas = empresas.map((e) => {
+        const match =
+          e.id === prodRef.id ||
+          (docDigits && e.cnpj.replace(/\D/g, "") === docDigits) ||
+          (prodRef.email && e.email.toLowerCase() === prodRef.email.toLowerCase());
+        if (!match) return e;
+        mudouPj = true;
+        return {
+          ...e,
+          hasVerifiedBadge: conceder,
+          seloVerificadoEm: conceder ? agora : undefined,
+          seloVerificadoPor: conceder ? autor : undefined,
+        };
+      });
+      if (mudouPj && typeof localStorage !== "undefined") {
+        localStorage.setItem(ADMIN_PJ_STORAGE_KEY, JSON.stringify(empresasAtualizadas));
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  emitirEventoSeloVerificado(produtorId, conceder);
+  return {
+    lista: atualizada,
+    syncedBackend: true,
+    seloVerificadoEm: conceder ? agora : undefined,
+    seloVerificadoPor: conceder ? autor : undefined,
+  };
+}
+
+export async function alterarSeloVerificadoEmpresaAdminAsync(
+  empresaId: string,
+  conceder: boolean,
+  operador?: string
+): Promise<{
+  empresas: CorporateVerificationRecord[];
+  produtores: ProducerGovernanceRecord[];
+  syncedBackend: boolean;
+  erro?: string;
+}> {
+  const session = getSession();
+  if (!isRealAdminSession(session)) {
+    const empresas = alterarSeloVerificadoEmpresaAdmin(empresaId, conceder, operador);
+    return {
+      empresas,
+      produtores: listarProdutoresAdmin(),
+      syncedBackend: false,
+    };
+  }
+
+  const res = conceder
+    ? await concederSeloProdutorApi(empresaId, session.token)
+    : await revogarSeloProdutorApi(empresaId, session.token);
+
+  if (!res.ok) {
+    return {
+      empresas: listarEmpresasAdmin(),
+      produtores: listarProdutoresAdmin(),
+      syncedBackend: false,
+      erro: res.erro,
+    };
+  }
+
+  const agora =
+    conceder && "seloVerificadoEm" in res.data && res.data.seloVerificadoEm
+      ? res.data.seloVerificadoEm
+      : !conceder && "revogadoEm" in res.data && res.data.revogadoEm
+      ? res.data.revogadoEm
+      : new Date().toISOString();
+  const autor =
+    conceder && "seloVerificadoPor" in res.data && res.data.seloVerificadoPor
+      ? res.data.seloVerificadoPor
+      : operador?.trim() || session.conta?.nome || "Auditor de Governança SafraDireta";
+
+  const empresas = listarEmpresasAdmin();
+  const atualizadas = empresas.map((e) =>
+    e.id === empresaId
+      ? {
+          ...e,
+          hasVerifiedBadge: conceder,
+          seloVerificadoEm: conceder ? agora : undefined,
+          seloVerificadoPor: conceder ? autor : undefined,
+        }
+      : e
+  );
+
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(ADMIN_PJ_STORAGE_KEY, JSON.stringify(atualizadas));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const produtores = listarProdutoresAdmin().map((p) =>
+    p.id === empresaId
+      ? {
+          ...p,
+          hasVerifiedBadge: conceder,
+          seloVerificadoEm: conceder ? agora : undefined,
+          seloVerificadoPor: conceder ? autor : undefined,
+        }
+      : p
+  );
+  salvarProdutoresAdmin(produtores);
+  emitirEventoSeloVerificado(empresaId, conceder);
+
+  return {
+    empresas: atualizadas,
+    produtores,
+    syncedBackend: true,
+  };
+}
+
 

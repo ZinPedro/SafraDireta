@@ -12,12 +12,23 @@ import type { UserProfileData } from "../profile";
 
 export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
   const { session } = useAuth();
-  const [hasVerifiedBadge, setHasVerifiedBadge] = useState(() =>
-    obterSeloVerificadoProdutor(profile.account.id)
-  );
+  const [badgeFromEvent, setBadgeFromEvent] = useState<boolean | undefined>(undefined);
+  const hasVerifiedBadge =
+    badgeFromEvent !== undefined
+      ? badgeFromEvent
+      : typeof profile.seller?.hasVerifiedBadge === "boolean"
+      ? profile.seller.hasVerifiedBadge
+      : obterSeloVerificadoProdutor(profile.account.id);
 
   useEffect(() => {
-    const sync = () => setHasVerifiedBadge(obterSeloVerificadoProdutor(profile.account.id));
+    const sync = (event: Event) => {
+      const detail = (event as CustomEvent<{ produtorId?: string; hasVerifiedBadge?: boolean }>)?.detail;
+      if (detail?.produtorId && detail.produtorId === profile.account.id && typeof detail.hasVerifiedBadge === "boolean") {
+        setBadgeFromEvent(detail.hasVerifiedBadge);
+      } else {
+        setBadgeFromEvent(obterSeloVerificadoProdutor(profile.account.id));
+      }
+    };
     window.addEventListener("safra:verified-badge-updated", sync);
     return () => window.removeEventListener("safra:verified-badge-updated", sync);
   }, [profile.account.id]);

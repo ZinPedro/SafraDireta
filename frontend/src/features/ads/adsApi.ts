@@ -494,6 +494,13 @@ export function adaptarAnuncioDaApiParaFrontend(
     ? fallbackLocal?.observacoesEncerramento || apiAd.observacoesEncerramento
     : apiAd.observacoesEncerramento || fallbackLocal?.observacoesEncerramento;
 
+  const resolvedDistanciaKm =
+    typeof apiAd.distanciaKm === "number"
+      ? apiAd.distanciaKm
+      : apiAd.distanciaKm === null
+      ? null
+      : fallbackLocal?.distanciaKm;
+
   if (isAnimal) {
     const rawRacaApi = apiAd.raca ? (BREED_BACK_TO_FRONT[apiAd.raca] || apiAd.raca) : undefined;
     const localRaca = fallbackLocal?.categoria === "ANIMAL" ? fallbackLocal.raca : undefined;
@@ -557,6 +564,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       cidade: apiAd.cidade || "",
       uf: apiAd.uf || "",
       regiaoAproximada: apiAd.regiaoAproximada || fallbackLocal?.regiaoAproximada,
+      ...(resolvedDistanciaKm !== undefined ? { distanciaKm: resolvedDistanciaKm } : {}),
       fotos: fotosUrls.length > 0 ? fotosUrls : fallbackLocal?.fotos,
       video: fallbackLocal?.video,
       documentos: fallbackLocal?.documentos,
@@ -564,7 +572,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       criadoEm: apiAd.criadoEm || apiAd.publicadoEm || new Date().toISOString(),
       atualizadoEm: apiAd.atualizadoEm,
       status,
-      seloVerificado: true,
+      seloVerificado: resolvedHasVerifiedBadge,
       hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
@@ -619,6 +627,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       cidade: apiAd.cidade || "",
       uf: apiAd.uf || "",
       regiaoAproximada: apiAd.regiaoAproximada || fallbackLocal?.regiaoAproximada,
+      ...(resolvedDistanciaKm !== undefined ? { distanciaKm: resolvedDistanciaKm } : {}),
       fotos: fotosUrls.length > 0 ? fotosUrls : fallbackLocal?.fotos,
       video: fallbackLocal?.video,
       documentos: fallbackLocal?.documentos,
@@ -626,7 +635,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       criadoEm: apiAd.criadoEm || apiAd.publicadoEm || new Date().toISOString(),
       atualizadoEm: apiAd.atualizadoEm,
       status,
-      seloVerificado: true,
+      seloVerificado: resolvedHasVerifiedBadge,
       hasVerifiedBadge: resolvedHasVerifiedBadge,
       encerradoEm,
       motivoEncerramento,
@@ -686,7 +695,13 @@ export async function apiUploadMidiaBackend(
 
 export async function apiListarCatalogoPublico(
   filtros?: Record<string, string | number | undefined>
-): Promise<{ itens: any[]; total: number }> {
+): Promise<{
+  itens: any[];
+  total: number;
+  pagina?: number;
+  tamanho?: number;
+  origemConhecida?: boolean;
+}> {
   const params = new URLSearchParams();
   if (filtros) {
     for (const [k, v] of Object.entries(filtros)) {
@@ -1032,6 +1047,137 @@ export async function apiObterPerfilPublico(
   const resp = await fetch(`/api/perfis/${contaId}`, { headers });
   if (!resp.ok) {
     throw new Error(`Perfil público não encontrado (HTTP ${resp.status})`);
+  }
+  return resp.json();
+}
+
+/* =========================================================================
+   COTAÇÃO DE FRETE SAFRA-LOG / FOB (US-041)
+   ========================================================================= */
+
+export interface FreightQuoteApi {
+  modalidade: "SAFRALOG";
+  transportadora: "SafraLog Transportes Agro";
+  origemCidade: string;
+  origemUf: string;
+  destinoCidade: string;
+  destinoUf: string;
+  distanciaGeodesicaKm: number;
+  distanciaRodoviariaKm: number;
+  tipoVeiculo: "Caminhão Boiadeiro" | "Carreta Graneleira";
+  numeroViagens: number;
+  custoBaseViagens: number;
+  margemOperacional: number;
+  freteOperacional: number;
+  seguroCarga: number;
+  taxaPlataforma: number;
+  valorTotalFrete: number;
+  prazoEstimado: string;
+  impactoUnitario: number;
+  unidadeImpacto: "@" | "saca";
+  pisoMinimoAplicado: boolean;
+}
+
+export interface SavedFreightQuoteApi {
+  anuncioId: string;
+  modalidade: "FOB" | "SAFRALOG";
+  destinoCidade: string;
+  destinoUf: string;
+  valorTotalFrete: number;
+  quote: FreightQuoteApi | null;
+  atualizadoEm: string;
+}
+
+export async function apiObterFreteAnuncio(
+  anuncioId: string,
+  token: string
+): Promise<SavedFreightQuoteApi | null> {
+  const resp = await fetch(`/api/anuncios/${anuncioId}/frete`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!resp.ok) {
+    const errorBody = await resp.json().catch(() => null);
+    throw new Error(errorBody?.erro?.mensagem || `Erro ao consultar frete salvo (HTTP ${resp.status})`);
+  }
+  return resp.json();
+}
+
+export async function apiCotarFreteAnuncio(
+  anuncioId: string,
+  payload: { modalidade: "FOB" | "SAFRALOG"; destinoCidade?: string; destinoUf?: string },
+  token: string
+): Promise<SavedFreightQuoteApi> {
+  const resp = await fetch(`/api/anuncios/${anuncioId}/frete`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const errorBody = await resp.json().catch(() => null);
+    const msg =
+      errorBody?.erro?.mensagem ||
+      (errorBody?.erro?.campos ? Object.values(errorBody.erro.campos).join(" ") : null) ||
+      `Erro ao calcular frete (HTTP ${resp.status})`;
+    throw new Error(msg);
+  }
+  return resp.json();
+}
+
+/* =========================================================================
+   DENÚNCIA DE ANÚNCIO (US-037)
+   ========================================================================= */
+
+export interface DenunciaAnuncioApi {
+  id: string;
+  protocolo: string;
+  anuncioId: string;
+  categoria: string;
+  status: "PENDENTE" | "EM_ANALISE" | "PROCEDENTE" | "IMPROCEDENTE";
+  criadoEm: string;
+  mensagem?: string;
+}
+
+export async function apiCriarDenunciaAnuncio(
+  anuncioId: string,
+  payload: { categoria: string; descricao?: string },
+  token: string
+): Promise<DenunciaAnuncioApi> {
+  const resp = await fetch(`/api/anuncios/${anuncioId}/denuncias`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const errorBody = await resp.json().catch(() => null);
+    const msg =
+      errorBody?.erro?.mensagem ||
+      (errorBody?.erro?.campos ? Object.values(errorBody.erro.campos).join(" ") : null) ||
+      `Erro ao registrar denúncia (HTTP ${resp.status})`;
+    throw new Error(msg);
+  }
+  return resp.json();
+}
+
+export async function apiObterMinhaDenunciaAnuncio(
+  anuncioId: string,
+  token: string
+): Promise<DenunciaAnuncioApi | null> {
+  const resp = await fetch(`/api/anuncios/${anuncioId}/denuncias/minha`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!resp.ok) {
+    const errorBody = await resp.json().catch(() => null);
+    throw new Error(errorBody?.erro?.mensagem || `Erro ao consultar sua denúncia (HTTP ${resp.status})`);
   }
   return resp.json();
 }

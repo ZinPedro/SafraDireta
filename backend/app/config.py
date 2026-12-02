@@ -20,6 +20,8 @@ class Settings:
     sessao_horas: int
     upload_dir: Path
     anexo_secret: bytes
+    frontend_url: str
+    recuperacao_minutos: int
 
 
 @lru_cache(maxsize=1)
@@ -42,4 +44,7 @@ def get_settings() -> Settings:
         os.environ.get("ANEXO_SECRET")
         or "safradireta-anexo:" + os.environ.get("PGPASSWORD", "dev")
     ).encode(),
+    # Base do link de recuperacao de senha e validade do token, em minutos.
+    frontend_url=os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/"),
+    recuperacao_minutos=int(os.environ.get("RECUPERACAO_MINUTOS", "30")),
 )

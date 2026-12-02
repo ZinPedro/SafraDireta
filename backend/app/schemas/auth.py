@@ -3,7 +3,7 @@ import re
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 # formatacao de email e telefone
@@ -285,3 +285,32 @@ class AlterarEmail(_Base):
         if not _EMAIL.match(v):
             raise ValueError("Informe um email valido.")
         return v
+
+
+class SolicitarRecuperacao(_Base):
+    email: str = Field(max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not _EMAIL.match(v):
+            raise ValueError("Informe um email valido.")
+        return v
+
+
+class RedefinirSenha(_Base):
+    """O front manda a nova senha em novaSenha e tambem em password; aceita qualquer uma."""
+    token: str = Field(min_length=1, max_length=200)
+    nova_senha: str | None = Field(None, min_length=8, max_length=128)
+    password: str | None = Field(None, min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def _exige_senha(self):
+        if not (self.nova_senha or self.password):
+            raise ValueError("Informe a nova senha.")
+        return self
+
+    @property
+    def senha(self) -> str:
+        return self.nova_senha or self.password

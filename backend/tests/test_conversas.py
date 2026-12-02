@@ -251,4 +251,4 @@ def test_detalhe_publico_do_anuncio_traz_id_do_vendedor(client, criar_vendedor, 
     assert d["vendedor"]["nome"]
     assert "vendedorId" not in d
     # so dados publicos do vendedor
-    assert set(d["vendedor"]) == {"id", "nome", "avatarUrl", "nomePropriedade"}
+    assert set(d["vendedor"]) == {"id", "nome", "avatarUrl", "nomePropriedade", "seloVerificado"}

@@ -19,7 +19,9 @@ def obter(conn: Connection, conta_id, visitante: dict | None) -> dict:
         f"""SELECT c.id, c.tipo, c.criado_em, {_NOME.format(p='')} AS nome, {_AVATAR.format(p='')} AS avatar,
                    (h.conta_id IS NOT NULL AND {_VENDEDOR_ATIVO}) AS vendedor_ativo,
                    h.nome_propriedade, h.bio, h.municipio, h.uf, h.categorias, h.telefone_comercial,
-                   h.possui_transportadora, h.possui_selo_verificado
+                   h.possui_transportadora,
+                   EXISTS (SELECT 1 FROM safradireta.selo_vendedor s WHERE s.vendedor_id = c.id
+                           AND s.revogado_em IS NULL) AS possui_selo_verificado
             FROM safradireta.conta c
             LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
             LEFT JOIN safradireta.empresa e ON e.conta_id = c.id

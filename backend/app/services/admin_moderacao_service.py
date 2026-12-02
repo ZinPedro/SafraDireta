@@ -94,9 +94,16 @@ def ficha(conn: Connection, admin: dict, conta_id) -> dict:
                    {_NOME.format(p='')} AS nome, {_AVATAR.format(p='')} AS avatar,
                    COALESCE(pf.cpf, e.cnpj) AS documento,
                    h.nome_propriedade, h.bio, h.municipio, h.uf, h.categorias, h.telefone_comercial,
-                   h.possui_transportadora, h.possui_selo_verificado, h.revisado_pelo_admin,
+                   h.possui_transportadora, h.revisado_pelo_admin,
                    h.auditado_em, h.observacoes_auditoria, h.motivo_punicao, h.suspenso_ate,
                    h.banido_em, ({_ESTADO}) AS estado,
+                   (SELECT s.concedido_em FROM safradireta.selo_vendedor s
+                     WHERE s.vendedor_id = h.conta_id AND s.revogado_em IS NULL) AS selo_em,
+                   (SELECT {_NOME.format(p='')} FROM safradireta.selo_vendedor s
+                      JOIN safradireta.conta c ON c.id = s.concedido_por
+                      LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
+                      LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
+                     WHERE s.vendedor_id = h.conta_id AND s.revogado_em IS NULL) AS selo_por,
                    (SELECT {_NOME.format(p='')} FROM safradireta.conta c
                       LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
                       LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
@@ -177,7 +184,9 @@ def ficha(conn: Connection, admin: dict, conta_id) -> dict:
             "cidade": endereco["municipio"], "uf": endereco["uf"],
         },
         "hasOwnTransport": bool(c["possui_transportadora"]),
-        "seloVerificado": c["possui_selo_verificado"],
+        "seloVerificado": c["selo_em"] is not None,
+        "seloVerificadoEm": c["selo_em"],
+        "seloVerificadoPor": c["selo_por"],
         "categories": list(c["categorias"] or []),
         "totalAnuncios": anuncios["total"],
         "anunciosAtivos": anuncios["ativos"],

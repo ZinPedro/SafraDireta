@@ -6,6 +6,7 @@ import { SellerUpgradePage } from "./features/seller-upgrade/SellerUpgradePage";
 import { AuthProvider } from "./context/AuthContext";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { LoginDialog } from "./features/login/LoginDialog";
+import { ResetPasswordPage } from "./features/login/ResetPasswordPage";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { DevelopmentDialog } from "./components/DevelopmentDialog";
@@ -122,6 +123,7 @@ function Site() {
           <Route path="/negociacoes/:chatId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path="/negociacoes/anuncio/:anuncioId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path={routes.notifications} element={<NotificationsPage onOpenDialog={openFeature} />} />
+          <Route path={routes.passwordRecovery} element={<ResetPasswordPage onOpenDialog={openFeature} />} />
           <Route
             path={routes.guide}
             element={

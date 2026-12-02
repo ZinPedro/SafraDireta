@@ -797,7 +797,9 @@ def consultar_perfil(conn: Connection, atual: dict) -> dict:
         """
         SELECT estado, possui_transportadora, observacao_transporte,
                nome_propriedade, bio, municipio, uf, telefone_comercial,
-               categorias, possui_selo_verificado
+               categorias,
+               EXISTS (SELECT 1 FROM safradireta.selo_vendedor s WHERE s.vendedor_id = conta_id
+                       AND s.revogado_em IS NULL) AS possui_selo_verificado
         FROM safradireta.habilitacao_vendedor
         WHERE conta_id = %s
         """,

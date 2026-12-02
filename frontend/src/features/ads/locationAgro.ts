@@ -1,4 +1,10 @@
 import municipiosData from "./municipiosBrasil.json";
+import municipiosCoordenadasData from "./municipiosCoordenadas.json";
+
+const COORDENADAS_MUNICIPIOS = municipiosCoordenadasData as unknown as Record<
+  string,
+  [number, number]
+>;
 
 export interface EstadoBrasil {
   sigla: string;
@@ -303,3 +309,55 @@ export function verificarMunicipioValido(cidade: string, uf: string): boolean {
   const cidadeNorm = normalizarTexto(cidade);
   return lista.some((item) => normalizarTexto(item) === cidadeNorm);
 }
+
+export interface CoordenadaGeo {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Retorna a coordenada (lat, lng) da sede municipal a partir da base estática do IBGE.
+ * Insensível a acentos e maiúsculas/minúsculas.
+ */
+export function obterCoordenadasMunicipio(
+  cidade: string,
+  uf: string,
+): CoordenadaGeo | null {
+  if (!cidade || !uf) return null;
+  const ufUpper = uf.trim().toUpperCase();
+  const cidadeNorm = normalizarTexto(cidade);
+  if (!ufUpper || !cidadeNorm) return null;
+
+  const entry = COORDENADAS_MUNICIPIOS[`${ufUpper}|${cidadeNorm}`];
+  if (!entry) return null;
+
+  return { lat: entry[0], lng: entry[1] };
+}
+
+/**
+ * Calcula a distância em linha reta (fórmula de Haversine) em km entre dois pontos.
+ * Retorna valor arredondado em quilômetros inteiros.
+ */
+export function calcularDistanciaKm(
+  origem: CoordenadaGeo,
+  destino: CoordenadaGeo,
+): number {
+  const RAIO_TERRA_KM = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+
+  const dLat = toRad(destino.lat - origem.lat);
+  const dLng = toRad(destino.lng - origem.lng);
+  const lat1 = toRad(origem.lat);
+  const lat2 = toRad(destino.lat);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) *
+      Math.cos(lat2) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(RAIO_TERRA_KM * c);
+}
+

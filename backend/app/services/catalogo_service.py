@@ -4,7 +4,10 @@ Suporte a busca por palavra-chave, filtros por categoria, peso, preco, ordenacao
 """
 from decimal import ROUND_HALF_UP, Decimal
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 from app.errors import nao_encontrado
+from app.services import distancia
+from app.services.selo_sql import selo_vigente_sql
 from app.services.anuncio_service import obter_anuncio
 
 # Regra de visibilidade publica padrao da Sprint 3
@@ -104,18 +107,47 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         filtros.append("a.vendedor_id = %s")
         params.append(f["vendedor_id"])
 
-    # Cláusula FROM / JOINs comuns
-    de = """FROM safradireta.anuncio a
+    # Origem para distancia (US022). So a UF: filtra pela UF do lote. Com municipio conhecido:
+    # filtra por raio e ordena por km. Municipio fora da base: ignora sem erro.
+    origem_uf = str(f.get("origem_uf") or "").strip().upper()
+    origem_cidade = " ".join(str(f.get("origem_cidade") or "").split())
+    origem = distancia.coordenadas(origem_cidade, origem_uf)
+    if origem_uf and not origem_cidade:
+        filtros.append("l.uf_publica = %s")
+        params.append(origem_uf)
+
+    juncoes = """FROM safradireta.anuncio a
             JOIN safradireta.produto p ON p.id = a.produto_id
             LEFT JOIN safradireta.categoria c ON c.id = p.categoria_id
             LEFT JOIN safradireta.localizacao_anuncio l ON l.anuncio_id = a.id
             LEFT JOIN safradireta.lote_animal la ON la.anuncio_id = a.id
             LEFT JOIN safradireta.lote_agricola lg ON lg.anuncio_id = a.id
-            LEFT JOIN safradireta.midia_anuncio m ON m.anuncio_id = a.id AND m.capa
-            WHERE """ + " AND ".join(filtros)
+            LEFT JOIN safradireta.midia_anuncio m ON m.anuncio_id = a.id AND m.capa"""
+    cte, cte_params, juncao_dist = "", [], ""
+    if origem:
+        # Candidatos ja autorizados pelos filtros publicos acima; o banco calcula os km.
+        candidatos = []
+        for c in conn.execute(
+            f"SELECT a.id, l.municipio_publico AS m, l.uf_publica AS u {juncoes} WHERE " + " AND ".join(filtros),
+            params,
+        ).fetchall():
+            coord = distancia.coordenadas(c["m"], c["u"])
+            if coord:
+                candidatos.append({"id": str(c["id"]), "lat": coord[0], "lon": coord[1]})
+        cte = ("WITH dist AS (SELECT p.id, safradireta.distancia_municipal_km(%s, %s, p.lat, p.lon) AS km "
+               "FROM jsonb_to_recordset(%s::jsonb) AS p(id uuid, lat float8, lon float8)) ")
+        cte_params = [origem[0], origem[1], Jsonb(candidatos)]
+        juncao_dist = " LEFT JOIN dist d ON d.id = a.id"
+        raio = f.get("raio")
+        if raio is not None and float(raio) > 0:
+            # Com raio ativo, municipio desconhecido (km nulo) sai; a borda entra.
+            filtros.append("d.km <= %s")
+            params.append(raio)
+
+    de = juncoes + juncao_dist + " WHERE " + " AND ".join(filtros)
 
     # Contagem total
-    total = conn.execute(f"SELECT count(*) AS n {de}", params).fetchone()["n"]
+    total = conn.execute(f"{cte}SELECT count(*) AS n {de}", [*cte_params, *params]).fetchone()["n"]
 
     # Paginação segura contra tipos inválidos
     try:
@@ -132,16 +164,19 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
 
     # Ordenacao (US24)
     ordem_chave = str(f.get("ordem") or f.get("ordenar_por") or "recentes").strip()
-    if ordem_chave not in _ORDEM_MAP:
-        ordem_chave = "recentes"
-    clausula_ordem = _ORDEM_MAP[ordem_chave]
+    if ordem_chave == "menor_distancia" and origem:
+        clausula_ordem = "d.km ASC NULLS LAST, a.id ASC"  # km e depois id (US022)
+    else:
+        clausula_ordem = _ORDEM_MAP.get(ordem_chave, _ORDEM_MAP["recentes"])
 
     linhas = conn.execute(
-        f"""SELECT a.id, a.titulo, a.descricao, a.preco_lote, a.peso_total_kg, a.modo_preco, a.publicado_em,
+        f"""{cte}SELECT a.id, a.titulo, a.descricao, a.preco_lote, a.peso_total_kg, a.modo_preco, a.publicado_em,
                    p.nome AS produto, c.nome AS categoria_nome, l.municipio_publico, l.uf_publica, l.regiao_publica,
-                   la.quantidade_animais, lg.cultura, lg.quantidade AS sacas, m.id AS capa_id
+                   la.quantidade_animais, lg.cultura, lg.quantidade AS sacas, m.id AS capa_id,
+                   {"d.km" if origem else "NULL::integer"} AS distancia_km,
+                   {selo_vigente_sql("a.vendedor_id")} AS selo_verificado
             {de} ORDER BY {clausula_ordem} LIMIT %s OFFSET %s""",
-        [*params, tamanho, offset],
+        [*cte_params, *params, tamanho, offset],
     ).fetchall()
 
     itens = []
@@ -161,6 +196,7 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
             "precoTotal": float(r["preco_lote"]) if r["preco_lote"] is not None else None,
             "pesoTotalKg": float(r["peso_total_kg"]) if r["peso_total_kg"] is not None else None,
             "pricingMode": r["modo_preco"],
+            "hasVerifiedBadge": r["selo_verificado"],
             "publicadoEm": r["publicado_em"],
             "capa": None if r["capa_id"] is None else {"id": str(r["capa_id"]), "url": _url_midia(r["capa_id"])},
         }
@@ -169,9 +205,14 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         elif qtd is not None:
             item.update({"cultura": r["cultura"], "quantidadeSacas": qtd,
                          "precoPorSaca": _por_unidade(r["preco_lote"], qtd)})
+        if origem:
+            item["distanciaKm"] = r["distancia_km"]  # None quando o municipio do lote nao esta na base
         itens.append(item)
 
-    return {"itens": itens, "pagina": pagina, "tamanho": tamanho, "total": total}
+    resposta = {"itens": itens, "pagina": pagina, "tamanho": tamanho, "total": total}
+    if origem_uf and origem_cidade:
+        resposta["origemConhecida"] = origem is not None
+    return resposta
 
 
 def detalhe_publico(conn: Connection, anuncio_id) -> dict:
@@ -188,9 +229,9 @@ def detalhe_publico(conn: Connection, anuncio_id) -> dict:
     for campo in ("vendedorId", "encerradoEm", "motivoEncerramento", "observacoesEncerramento"):
         anuncio.pop(campo)
     vendedor = conn.execute(
-        """SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome,
+        f"""SELECT COALESCE(pf.nome, e.nome_fantasia, e.razao_social, c.nome_publico) AS nome,
                   COALESCE(pf.avatar_url, e.logo_url) AS avatar_url,
-                  hv.nome_propriedade
+                  hv.nome_propriedade, {selo_vigente_sql("c.id")} AS selo
            FROM safradireta.conta c
            LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = c.id
            LEFT JOIN safradireta.empresa e ON e.conta_id = c.id
@@ -204,7 +245,9 @@ def detalhe_publico(conn: Connection, anuncio_id) -> dict:
         "nome": vendedor["nome"] if vendedor else None,
         "avatarUrl": vendedor["avatar_url"] if vendedor else None,
         "nomePropriedade": vendedor["nome_propriedade"] if vendedor else None,
+        "seloVerificado": bool(vendedor and vendedor["selo"]),
     }
+    anuncio["hasVerifiedBadge"] = anuncio["vendedor"]["seloVerificado"]
     for midia in anuncio.get("midias", []):
         midia["url"] = _url_midia(midia["id"])
     return anuncio

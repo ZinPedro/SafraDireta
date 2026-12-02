@@ -8,6 +8,10 @@ import { UserMenu } from "./UserMenu";
 import { CHATS_STORAGE_KEY, obterTotalNaoLidas } from "../features/chat/chatStorage";
 import { apiObterTotalNaoLidasChat } from "../features/chat/chatApi";
 import { NotificationsPopover } from "../features/notifications/NotificationsPopover";
+import {
+  CART_STORAGE_KEY,
+  obterQuantidadeCarrinho,
+} from "../features/cart/cartStorage";
 
 function getCategoryPath(category: string): string {
   switch (category) {
@@ -40,10 +44,14 @@ export function Header({
   const [unreadChatCount, setUnreadChatCount] = useState(() =>
     session?.conta?.id ? obterTotalNaoLidas(session.conta.id) : 0
   );
+  const [cartCount, setCartCount] = useState(() =>
+    session?.conta?.id ? obterQuantidadeCarrinho(session.conta.id) : 0
+  );
   const [prevUserId, setPrevUserId] = useState(session?.conta?.id);
   if (session?.conta?.id !== prevUserId) {
     setPrevUserId(session?.conta?.id);
     setUnreadChatCount(session?.conta?.id ? obterTotalNaoLidas(session.conta.id) : 0);
+    setCartCount(session?.conta?.id ? obterQuantidadeCarrinho(session.conta.id) : 0);
   }
 
   function closeMenus() {
@@ -120,6 +128,26 @@ export function Header({
       window.removeEventListener("storage", handleStorage);
     };
   }, [session?.conta?.id, session?.token]);
+
+  useEffect(() => {
+    const userId = session?.conta?.id;
+    const syncCartCount = () => {
+      setCartCount(userId ? obterQuantidadeCarrinho(userId) : 0);
+    };
+    const handleCartStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === CART_STORAGE_KEY) {
+        syncCartCount();
+      }
+    };
+
+    syncCartCount();
+    window.addEventListener("safra:cart-updated", syncCartCount);
+    window.addEventListener("storage", handleCartStorage);
+    return () => {
+      window.removeEventListener("safra:cart-updated", syncCartCount);
+      window.removeEventListener("storage", handleCartStorage);
+    };
+  }, [session?.conta?.id]);
 
   function openDialog(feature: Parameters<OpenDevelopmentDialog>[0]) {
     // Preserve the trigger until the native dialog takes focus.
@@ -209,6 +237,29 @@ export function Header({
             </button>
           </>)}
           </div>
+          {/* Ícone de Carrinho de Lotes (US-039) */}
+          <Link
+            to={routes.cart}
+            className={`site-header__chat-btn ${location.pathname.startsWith(routes.cart) ? "site-header__chat-btn--active" : ""}`}
+            aria-label={
+              cartCount > 0
+                ? `Carrinho de Lotes (${cartCount} ${cartCount === 1 ? "lote" : "lotes"})`
+                : "Carrinho de Lotes"
+            }
+            title={
+              cartCount > 0
+                ? `Carrinho de Lotes (${cartCount} ${cartCount === 1 ? "lote" : "lotes"})`
+                : "Carrinho de Lotes"
+            }
+            onClick={closeMenus}
+          >
+            <Icon name="cart" />
+            {cartCount > 0 && (
+              <span className="site-header__chat-badge" aria-hidden="true">
+                {cartCount > 99 ? "99+" : cartCount}
+              </span>
+            )}
+          </Link>
           {/* Ícone de Negociações e Mensagens (US-028) */}
           <Link
             to={routes.chat}

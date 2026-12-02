@@ -440,6 +440,70 @@
   border-color: #1b4332;
 }
 
+/* Filtros da aba de denúncias (segmented pills) */
+.admin-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: #eef3ef;
+  border: 1px solid #dbe5de;
+  border-radius: 999px;
+  flex-wrap: wrap;
+}
+
+.admin-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #46594e;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-filter-pill:hover:not(.is-active) {
+  background: #ffffff;
+  color: #1b4332;
+}
+
+.admin-filter-pill:focus-visible {
+  outline: 2px solid #2d6a4f;
+  outline-offset: 2px;
+}
+
+.admin-filter-pill.is-active {
+  background: #1b4332;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(27, 67, 50, 0.25);
+}
+
+.admin-filter-pill__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: #d8e4dc;
+  color: #1b4332;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.admin-filter-pill.is-active .admin-filter-pill__count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
 .admin-badge {
   display: inline-flex;
   align-items: center;

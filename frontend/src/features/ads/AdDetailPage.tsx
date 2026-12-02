@@ -57,6 +57,10 @@ import {
   alternarFavoritoStorage,
   verificarIsFavorito,
 } from "./favoritesStorage";
+import {
+  adicionarAoCarrinho,
+  estaNoCarrinho,
+} from "../cart/cartStorage";
 import { LocationMapEmbed } from "./LocationMapEmbed";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "./locationAgro";
 import {
@@ -374,6 +378,62 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
       return;
     }
     navigate(routes.chatAd(anuncio.id));
+  }
+
+  // Estados do Carrinho de Lotes (US-039)
+  const [noCarrinho, setNoCarrinho] = useState(() =>
+    session?.conta?.id && id ? estaNoCarrinho(session.conta.id, id) : false
+  );
+  const [prevCartKey, setPrevCartKey] = useState(currentFavKey);
+  if (currentFavKey !== prevCartKey) {
+    setPrevCartKey(currentFavKey);
+    setNoCarrinho(session?.conta?.id && id ? estaNoCarrinho(session.conta.id, id) : false);
+  }
+
+  useEffect(() => {
+    const userId = session?.conta?.id;
+    const syncCart = () => {
+      setNoCarrinho(userId && id ? estaNoCarrinho(userId, id) : false);
+    };
+    window.addEventListener("safra:cart-updated", syncCart);
+    return () => window.removeEventListener("safra:cart-updated", syncCart);
+  }, [session?.conta?.id, id]);
+
+  useEffect(() => {
+    if (!session?.conta?.id || !anuncio || anuncio.id !== id) return;
+    const pendingCartId = sessionStorage.getItem("safra_pending_cart");
+    if (pendingCartId && pendingCartId === anuncio.id) {
+      sessionStorage.removeItem("safra_pending_cart");
+      const res = adicionarAoCarrinho(session.conta.id, anuncio);
+      if (res.adicionado || res.motivo === "duplicado") {
+        queueMicrotask(() => {
+          setNoCarrinho(true);
+          if (res.adicionado) {
+            setActiveToast("Lote adicionado ao seu carrinho!");
+          }
+        });
+      }
+    }
+  }, [session?.conta?.id, anuncio, id]);
+
+  function handleAdicionarAoCarrinho() {
+    if (!anuncio) return;
+    if (!session) {
+      sessionStorage.setItem("safra_pending_cart", anuncio.id);
+      onOpenDialog?.("login");
+      return;
+    }
+    const res = adicionarAoCarrinho(session.conta.id, anuncio);
+    if (res.adicionado) {
+      setNoCarrinho(true);
+      setActiveToast("Lote adicionado ao seu carrinho!");
+    } else if (res.motivo === "duplicado") {
+      setNoCarrinho(true);
+    } else if (res.motivo === "proprietario") {
+      setActiveToast("Você não pode adicionar seu próprio anúncio ao carrinho.");
+    } else if (res.motivo === "indisponivel") {
+      setActiveToast("Este lote não está disponível para compra.");
+    }
   }
 
   // Estados e fluxos de Denúncia de Anúncio (US-037)
@@ -2318,6 +2378,25 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                     <Icon name="chat" />
                     <span>Conversar com o Vendedor</span>
                   </button>
+                  {/* Botão Adicionar ao Carrinho (US-039) */}
+                  {noCarrinho ? (
+                    <Link
+                      to={routes.cart}
+                      className="button button--secondary button--full ad-cart-cta-btn ad-cart-cta-btn--in-cart"
+                    >
+                      <Icon name="check" />
+                      <span>✓ No Carrinho (Ver Carrinho)</span>
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button--outline button--full ad-cart-cta-btn"
+                      onClick={handleAdicionarAoCarrinho}
+                    >
+                      <Icon name="cart" />
+                      <span>Adicionar ao Carrinho</span>
+                    </button>
+                  )}
                   {/* Botão de Favoritar Lote (US-025) */}
                   <button
                     type="button"

@@ -23,6 +23,7 @@ import { PublicProducerProfilePage } from "./features/ads/PublicProducerProfileP
 import { ProducersPage } from "./features/ads/ProducersPage";
 import { NegotiationsPage } from "./features/chat/NegotiationsPage";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
+import { CartPage } from "./features/cart/CartPage";
 import { AdminBar } from "./features/admin/AdminBar";
 import { AdminDashboardPage } from "./features/admin/AdminDashboardPage";
 import { ADMIN_SECRET_SLUG, routes } from "./data/site";
@@ -123,6 +124,7 @@ function Site() {
           <Route path="/negociacoes/:chatId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path="/negociacoes/anuncio/:anuncioId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path={routes.notifications} element={<NotificationsPage onOpenDialog={openFeature} />} />
+          <Route path={routes.cart} element={<CartPage onOpenDialog={openFeature} />} />
           <Route path={routes.passwordRecovery} element={<ResetPasswordPage onOpenDialog={openFeature} />} />
           <Route
             path={routes.guide}

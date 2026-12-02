@@ -20,6 +20,7 @@ export const routes = {
   chatAd: (anuncioId: string) => `/negociacoes/anuncio/${anuncioId}`,
   chatRoom: (id: string) => `/negociacoes/${id}`,
   notifications: "/notificacoes",
+  cart: "/carrinho",
   passwordRecovery: "/recuperar-senha",
   admin: ADMIN_SECRET_SLUG,
 } as const;

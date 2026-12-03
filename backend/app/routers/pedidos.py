@@ -29,6 +29,10 @@ class Pagamento(_Entrada):
     id_tentativa: UUID | None = None
 
 
+class Recebimento(_Entrada):
+    observacao_entrega: str | None = Field(None, max_length=500)
+
+
 @router.post("", status_code=201, summary="Finalizar o carrinho (US040)",
              description="Um pedido por lote, reserva de 30 min, máximo 2 aguardando pagamento. Tudo ou nada. "
                          "`precosEsperados` (anuncioId: preço visto) é opcional e dá 409 se o preço mudou.")
@@ -60,3 +64,15 @@ def pagar(pedido_id: UUID, dados: Pagamento, atual: dict = Depends(conta_autenti
           conn: Connection = Depends(get_connection)):
     return pagamento_service.pagar(conn, atual, pedido_id, dados.bandeira, dados.ultimos_quatro,
                                    dados.parcelas, dados.id_tentativa)
+
+
+@router.post("/{pedido_id}/envio", summary="Vendedor marca em transporte (US042)")
+def enviar(pedido_id: UUID, atual: dict = Depends(conta_autenticada), conn: Connection = Depends(get_connection)):
+    return pedido_service.registrar_envio(conn, atual, pedido_id)
+
+
+@router.post("/{pedido_id}/recebimento", summary="Comprador confirma o recebimento (US042)")
+def receber(pedido_id: UUID, dados: Recebimento | None = None, atual: dict = Depends(conta_autenticada),
+            conn: Connection = Depends(get_connection)):
+    return pedido_service.confirmar_recebimento(conn, atual, pedido_id,
+                                                dados.observacao_entrega if dados else None)

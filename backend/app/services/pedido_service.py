@@ -8,7 +8,7 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.errors import RaiseException
 
-from app.errors import conflito, nao_encontrado
+from app.errors import conflito, nao_encontrado, proibido
 from app.services import carrinho_service, frete_service, notificacao_service
 from app.services.reserva_service import expirar
 
@@ -134,4 +134,41 @@ def cancelar(conn: Connection, atual: dict, pedido_id: UUID) -> dict:
             conn.execute("SELECT safradireta.cancelar_pedido(%s, %s)", (pedido_id, atual["conta_id"]))
     except RaiseException:
         raise conflito("Só é possível cancelar um pedido aguardando pagamento.") from None
+    return obter(conn, atual, pedido_id)
+
+
+# ---- entrega (US042) ----
+
+def registrar_envio(conn: Connection, atual: dict, pedido_id: UUID) -> dict:
+    pedido = obter(conn, atual, pedido_id)
+    if pedido["vendedorId"] != str(atual["conta_id"]):
+        raise proibido("Apenas o vendedor do lote registra o envio.")
+    try:
+        with conn.transaction():
+            conn.execute("SELECT safradireta.registrar_envio(%s, %s)", (pedido_id, atual["conta_id"]))
+            notificacao_service.notificar(
+                conn, pedido["compradorId"], "ORDER_CREATED", f'Lote em transporte ({pedido["codigo"]})',
+                f'O lote "{pedido["loteSnapshot"]["titulo"]}" foi enviado. Confirme o recebimento quando chegar.',
+                "/pedidos", f"pedido:{pedido_id}:envio",
+            )
+    except RaiseException:
+        raise conflito("Só pedidos pagos podem ser marcados como em transporte.") from None
+    return obter(conn, atual, pedido_id)
+
+
+def confirmar_recebimento(conn: Connection, atual: dict, pedido_id: UUID, observacao: str | None) -> dict:
+    pedido = obter(conn, atual, pedido_id)
+    if pedido["compradorId"] != str(atual["conta_id"]):
+        raise proibido("Apenas o comprador confirma o recebimento.")
+    try:
+        with conn.transaction():
+            conn.execute("SELECT safradireta.confirmar_recebimento(%s, %s, %s::text)",
+                         (pedido_id, atual["conta_id"], observacao))
+            notificacao_service.notificar(
+                conn, pedido["vendedorId"], "ORDER_CREATED", f'Recebimento confirmado ({pedido["codigo"]})',
+                f'O comprador recebeu o lote "{pedido["loteSnapshot"]["titulo"]}". Pedido concluído.',
+                "/meus-anuncios", f"pedido:{pedido_id}:recebimento",
+            )
+    except RaiseException:
+        raise conflito("Só pedidos pagos ou em transporte podem ter o recebimento confirmado.") from None
     return obter(conn, atual, pedido_id)

@@ -10,6 +10,7 @@ from app.database import create_pool, get_pool
 from app.errors import registrar_handlers
 
 from app.routers import admin, admin_denuncias, anuncios, auth, catalogo, categorias, conversas, denuncias, documentos, favoritos, frete, notificacoes, perfis, termos, vendedores
+from app.routers import carrinho
 
 
 @asynccontextmanager
@@ -57,6 +58,7 @@ app.include_router(perfis.router)
 app.include_router(frete.router)
 app.include_router(denuncias.router)
 app.include_router(auth.perfil_router)
+app.include_router(carrinho.router)
 
 
 @app.get("/health", tags=["Saude"])

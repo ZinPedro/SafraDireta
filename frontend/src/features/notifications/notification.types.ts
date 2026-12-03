@@ -8,7 +8,8 @@ export type NotificationType =
   | "VERIFIED_BADGE_GRANTED"
   | "AD_MODERATED"
   | "REPORT_RESOLVED"
-  | "ORDER_CREATED";
+  | "ORDER_CREATED"
+  | "REVIEW_RECEIVED";
 
 export interface AppNotification {
   id: string;

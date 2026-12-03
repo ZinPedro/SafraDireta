@@ -11,6 +11,12 @@ import {
   confirmarRecebimentoPedido,
   listarPedidosComprador,
 } from "./ordersStorage";
+import { ReviewModal } from "../reviews/ReviewModal";
+import {
+  REVIEWS_STORAGE_KEY,
+  criarAvaliacao,
+  obterAvaliacaoDoUsuarioNoPedido,
+} from "../reviews/reviewsStorage";
 import "./orders.css";
 
 interface OrdersPageProps {
@@ -84,6 +90,8 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
   const [confirmDeliveryOrder, setConfirmDeliveryOrder] = useState<Order | null>(null);
   const [deliveryObs, setDeliveryObs] = useState("");
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
+  const [, setReviewsTick] = useState(0);
 
   if (userId !== prevUserId) {
     setPrevUserId(userId);
@@ -95,17 +103,26 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
     const sync = () => {
       setNowMs(Date.now());
       setPedidos(listarPedidosComprador(userId));
+      setReviewsTick((t) => t + 1);
     };
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === ORDERS_STORAGE_KEY) sync();
+      if (
+        e.key === null ||
+        e.key === ORDERS_STORAGE_KEY ||
+        e.key === REVIEWS_STORAGE_KEY
+      ) {
+        sync();
+      }
     };
 
     const intervalId = window.setInterval(sync, 30_000);
     window.addEventListener("safra:orders-updated", sync);
+    window.addEventListener("safra:reviews-updated", sync);
     window.addEventListener("storage", onStorage);
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("safra:orders-updated", sync);
+      window.removeEventListener("safra:reviews-updated", sync);
       window.removeEventListener("storage", onStorage);
     };
   }, [userId]);
@@ -432,6 +449,27 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                           <Icon name="check" /> Confirmar Recebimento
                         </button>
                       )}
+                      {pedido.status === "CONCLUIDO" &&
+                        (() => {
+                          const minhaAvaliacao =
+                            obterAvaliacaoDoUsuarioNoPedido(pedido.id, userId);
+                          if (minhaAvaliacao) {
+                            return (
+                              <span className="my-review-badge">
+                                Sua avaliação: ★ {minhaAvaliacao.nota},0
+                              </span>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              className="button button--primary button--small"
+                              onClick={() => setReviewOrder(pedido)}
+                            >
+                              ★ Avaliar Vendedor
+                            </button>
+                          );
+                        })()}
                     </div>
                   </div>
                 </article>
@@ -607,6 +645,34 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {reviewOrder && (
+        <ReviewModal
+          titulo={`Avaliar Vendedor · ${reviewOrder.codigo}`}
+          subtitulo={`Lote: ${reviewOrder.loteSnapshot.titulo}`}
+          nomeAvaliado={reviewOrder.farmName || reviewOrder.vendedorNome}
+          onClose={() => setReviewOrder(null)}
+          onSubmit={(nota, comentario) => {
+            const res = criarAvaliacao({
+              pedidoId: reviewOrder.id,
+              autorId: userId,
+              autorNome: session.conta.nome,
+              nota,
+              comentario,
+            });
+            if (!res.ok) {
+              setErrorMsg(res.erro || "Não foi possível enviar sua avaliação.");
+              setReviewOrder(null);
+              return;
+            }
+            setReviewOrder(null);
+            setReviewsTick((t) => t + 1);
+            setFeedbackMsg(
+              `Avaliação (★ ${nota},0) enviada para ${reviewOrder.farmName || reviewOrder.vendedorNome}!`,
+            );
+          }}
+        />
       )}
     </section>
   );

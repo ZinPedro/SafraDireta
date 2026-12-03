@@ -8,6 +8,11 @@ import type { OpenDevelopmentDialog } from "../../data/site";
 import farmImage from "../../assets/images/farm-landscape.jpeg";
 import { listarTodosProdutoresPublicos } from "./adsStorage";
 import type { PublicProducerListItem } from "./adsStorage";
+import {
+  formatarNotaMedia,
+  obterResumoReputacao,
+} from "../reviews/reviewsStorage";
+import "../reviews/reviews.css";
 import "./ads.css";
 
 interface ProducersPageProps {
@@ -272,6 +277,17 @@ export function ProducersPage({ onOpenDialog: _onOpenDialog }: ProducersPageProp
                   <p className="producer-directory-card__location">
                     <Icon name="location" /> {produtor.city} — {produtor.state}
                   </p>
+                  {(() => {
+                    const rep = obterResumoReputacao(produtor.id);
+                    if (rep.total === 0) return null;
+                    return (
+                      <div style={{ margin: "0.25rem 0 0.45rem" }}>
+                        <span className="reputation-pill">
+                          ★ {formatarNotaMedia(rep.media)} ({rep.total})
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   <p className="producer-directory-card__bio">
                     {produtor.bio}

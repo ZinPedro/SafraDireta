@@ -20,12 +20,18 @@ import {
 } from "./ads.types";
 import type { EncerramentoAnuncioPayload, MarketplaceAd } from "./ads.types";
 import { CloseAdModal } from "./CloseAdModal";
+import type { Order } from "../orders/orders.types";
 import {
   marcarPedidoEmTransporte,
   obterPedidoPorAnuncioId,
 } from "../orders/ordersStorage";
 import { garantirChatParaPedido } from "../chat/chatStorage";
 import { apiListarConversas } from "../chat/chatApi";
+import { ReviewModal } from "../reviews/ReviewModal";
+import {
+  criarAvaliacao,
+  obterAvaliacaoDoUsuarioNoPedido,
+} from "../reviews/reviewsStorage";
 import "./ads.css";
 
 interface MyAdsPageProps {
@@ -43,15 +49,20 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
   const [adToClose, setAdToClose] = useState<MarketplaceAd | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [, setOrdersTick] = useState(0);
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(() => {
     const state = location.state as { toastMessage?: string } | null;
     return state?.toastMessage || null;
   });
 
   useEffect(() => {
-    const onOrdersUpdated = () => setOrdersTick((t) => t + 1);
-    window.addEventListener("safra:orders-updated", onOrdersUpdated);
-    return () => window.removeEventListener("safra:orders-updated", onOrdersUpdated);
+    const onOrdersOrReviewsUpdated = () => setOrdersTick((t) => t + 1);
+    window.addEventListener("safra:orders-updated", onOrdersOrReviewsUpdated);
+    window.addEventListener("safra:reviews-updated", onOrdersOrReviewsUpdated);
+    return () => {
+      window.removeEventListener("safra:orders-updated", onOrdersOrReviewsUpdated);
+      window.removeEventListener("safra:reviews-updated", onOrdersOrReviewsUpdated);
+    };
   }, []);
 
   const govStatus = session ? obterStatusGovernancaProdutor(session.conta.id) : null;
@@ -597,6 +608,31 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                                 Marcar como Em Transporte
                               </button>
                             )}
+                            {pedido.status === "CONCLUIDO" &&
+                              session?.conta?.id &&
+                              (() => {
+                                const minhaAvaliacao =
+                                  obterAvaliacaoDoUsuarioNoPedido(
+                                    pedido.id,
+                                    session.conta.id,
+                                  );
+                                if (minhaAvaliacao) {
+                                  return (
+                                    <span className="my-review-badge">
+                                      Sua avaliação: ★ {minhaAvaliacao.nota},0
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    className="button button--primary button--small"
+                                    onClick={() => setReviewOrder(pedido)}
+                                  >
+                                    ★ Avaliar Comprador
+                                  </button>
+                                );
+                              })()}
                           </div>
                         </div>
                       );
@@ -828,6 +864,34 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {reviewOrder && session?.conta?.id && (
+        <ReviewModal
+          titulo={`Avaliar Comprador · ${reviewOrder.codigo}`}
+          subtitulo={`Lote: ${reviewOrder.loteSnapshot.titulo}`}
+          nomeAvaliado={reviewOrder.compradorNome}
+          onClose={() => setReviewOrder(null)}
+          onSubmit={(nota, comentario) => {
+            const res = criarAvaliacao({
+              pedidoId: reviewOrder.id,
+              autorId: session.conta.id,
+              autorNome: session.conta.nome,
+              nota,
+              comentario,
+            });
+            if (!res.ok) {
+              setToastMessage(res.erro || "Não foi possível enviar sua avaliação.");
+              setReviewOrder(null);
+              return;
+            }
+            setReviewOrder(null);
+            setOrdersTick((t) => t + 1);
+            setToastMessage(
+              `Avaliação (★ ${nota},0) enviada para ${reviewOrder.compradorNome}!`,
+            );
+          }}
+        />
       )}
     </div>
   );

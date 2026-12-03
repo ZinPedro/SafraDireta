@@ -61,6 +61,11 @@ import {
   adicionarAoCarrinho,
   estaNoCarrinho,
 } from "../cart/cartStorage";
+import {
+  formatarNotaMedia,
+  obterResumoReputacao,
+} from "../reviews/reviewsStorage";
+import "../reviews/reviews.css";
 import { LocationMapEmbed } from "./LocationMapEmbed";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "./locationAgro";
 import {
@@ -2518,6 +2523,17 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                       ? `${producerProfile.city} — ${producerProfile.state}`
                       : `${anuncio.cidade} — ${anuncio.uf}`}
                   </span>
+                  {(() => {
+                    const rep = obterResumoReputacao(
+                      producerProfile?.id || anuncio.vendedorId,
+                    );
+                    if (rep.total === 0) return null;
+                    return (
+                      <span className="reputation-pill">
+                        ★ {formatarNotaMedia(rep.media)} ({rep.total})
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <p className="ad-producer-preview-bio">

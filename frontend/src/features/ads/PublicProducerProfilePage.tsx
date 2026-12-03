@@ -10,6 +10,12 @@ import { GRAIN_PACKAGING_LABELS, obterFotoCapa, obterTagsAnuncio } from "./ads.t
 import type { MarketplaceAd } from "./ads.types";
 import { listarAnunciosPublicosProdutor, obterPerfilProdutorPublico } from "./adsStorage";
 import type { PublicProducerProfile } from "./adsStorage";
+import {
+  formatarNotaMedia,
+  listarAvaliacoesRecebidas,
+  obterResumoReputacao,
+} from "../reviews/reviewsStorage";
+import "../reviews/reviews.css";
 import "./ads.css";
 
 export function PublicProducerProfilePage() {
@@ -18,6 +24,13 @@ export function PublicProducerProfilePage() {
   const [profile, setProfile] = useState<PublicProducerProfile | null>(null);
   const [ads, setAds] = useState<MarketplaceAd[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [, setReviewsTick] = useState(0);
+
+  useEffect(() => {
+    const onReviewsUpdated = () => setReviewsTick((t) => t + 1);
+    window.addEventListener("safra:reviews-updated", onReviewsUpdated);
+    return () => window.removeEventListener("safra:reviews-updated", onReviewsUpdated);
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -106,6 +119,22 @@ export function PublicProducerProfilePage() {
                     verified={Boolean(profile.hasVerifiedBadge)}
                     showUnverifiedLabel
                   />
+                  {(() => {
+                    const rep = obterResumoReputacao(profile.id);
+                    if (rep.total === 0) {
+                      return (
+                        <span className="reputation-pill reputation-pill--empty">
+                          Ainda sem avaliações
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="reputation-pill">
+                        ★ {formatarNotaMedia(rep.media)} ({rep.total}{" "}
+                        {rep.total === 1 ? "avaliação" : "avaliações"})
+                      </span>
+                    );
+                  })()}
                 </div>
                 <h1 className="producer-hero-title">{profile.farmName}</h1>
                 <p className="producer-hero-owner">Produtor Responsável: {profile.nome}</p>
@@ -312,6 +341,66 @@ export function PublicProducerProfilePage() {
             </div>
           )}
         </section>
+
+        {/* Seção de Avaliações Recebidas (US-034) */}
+        {(() => {
+          const avaliacoes = listarAvaliacoesRecebidas(profile.id);
+          const rep = obterResumoReputacao(profile.id);
+          return (
+            <section
+              className="producer-reviews-section"
+              aria-labelledby="producer-reviews-heading"
+            >
+              <div className="producer-reviews-section__header">
+                <h2 id="producer-reviews-heading">Avaliações Recebidas</h2>
+                {rep.total > 0 ? (
+                  <span className="reputation-pill">
+                    ★ {formatarNotaMedia(rep.media)} ({rep.total}{" "}
+                    {rep.total === 1 ? "avaliação" : "avaliações"})
+                  </span>
+                ) : (
+                  <span className="reputation-pill reputation-pill--empty">
+                    Ainda sem avaliações
+                  </span>
+                )}
+              </div>
+
+              {avaliacoes.length === 0 ? (
+                <p style={{ margin: 0, color: "#64748b", fontSize: "0.92rem" }}>
+                  Este produtor ainda não recebeu avaliações de compras concluídas.
+                </p>
+              ) : (
+                <div className="producer-reviews-list">
+                  {avaliacoes.map((rev) => (
+                    <article key={rev.id} className="producer-review-card">
+                      <div className="producer-review-card__top">
+                        <span className="producer-review-card__author">
+                          {rev.autorNome}
+                        </span>
+                        <span
+                          className="producer-review-card__stars"
+                          aria-label={`${rev.nota} de 5 estrelas`}
+                        >
+                          {"★".repeat(rev.nota)}
+                          {"☆".repeat(5 - rev.nota)} ({rev.nota},0)
+                        </span>
+                      </div>
+                      <p className="producer-review-card__meta">
+                        Lote: {rev.anuncioTitulo} ·{" "}
+                        {new Date(rev.criadoEm).toLocaleDateString("pt-BR")}
+                      </p>
+                      {rev.comentario && (
+                        <p className="producer-review-card__comment">
+                          &ldquo;{rev.comentario}&rdquo;
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })()}
       </div>
     </div>
   );

@@ -9,7 +9,7 @@ from pydantic.alias_generators import to_camel
 
 from app.database import get_connection
 from app.deps import conta_autenticada
-from app.services import pedido_service
+from app.services import pagamento_service, pedido_service
 
 router = APIRouter(prefix="/api/pedidos", tags=["Pedidos"])
 
@@ -20,6 +20,13 @@ class _Entrada(BaseModel):
 
 class Checkout(_Entrada):
     precos_esperados: dict[UUID, Decimal] | None = None
+
+
+class Pagamento(_Entrada):
+    bandeira: Literal["Visa", "Mastercard", "Elo", "Amex", "Outro"]
+    ultimos_quatro: str = Field(pattern=r"^[0-9]{4}$")
+    parcelas: int = Field(ge=1, le=12)
+    id_tentativa: UUID | None = None
 
 
 @router.post("", status_code=201, summary="Finalizar o carrinho (US040)",
@@ -44,3 +51,12 @@ def obter(pedido_id: UUID, atual: dict = Depends(conta_autenticada), conn: Conne
 @router.post("/{pedido_id}/cancelar", summary="Cancelar a reserva (US040)")
 def cancelar(pedido_id: UUID, atual: dict = Depends(conta_autenticada), conn: Connection = Depends(get_connection)):
     return pedido_service.cancelar(conn, atual, pedido_id)
+
+
+@router.post("/{pedido_id}/pagamento", summary="Pagar com cartão, gateway simulado (US043)",
+             description="Nunca envie número completo ou CVV (422). Final 0000 simula recusa (402). "
+                         "Repetir o mesmo `idTentativa` não duplica o pagamento.")
+def pagar(pedido_id: UUID, dados: Pagamento, atual: dict = Depends(conta_autenticada),
+          conn: Connection = Depends(get_connection)):
+    return pagamento_service.pagar(conn, atual, pedido_id, dados.bandeira, dados.ultimos_quatro,
+                                   dados.parcelas, dados.id_tentativa)

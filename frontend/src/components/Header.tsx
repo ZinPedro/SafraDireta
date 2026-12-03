@@ -8,10 +8,7 @@ import { UserMenu } from "./UserMenu";
 import { CHATS_STORAGE_KEY, obterTotalNaoLidas } from "../features/chat/chatStorage";
 import { apiObterTotalNaoLidasChat } from "../features/chat/chatApi";
 import { NotificationsPopover } from "../features/notifications/NotificationsPopover";
-import {
-  CART_STORAGE_KEY,
-  obterQuantidadeCarrinho,
-} from "../features/cart/cartStorage";
+import { useCart } from "../features/cart/cartContext";
 
 function getCategoryPath(category: string): string {
   switch (category) {
@@ -44,14 +41,12 @@ export function Header({
   const [unreadChatCount, setUnreadChatCount] = useState(() =>
     session?.conta?.id ? obterTotalNaoLidas(session.conta.id) : 0
   );
-  const [cartCount, setCartCount] = useState(() =>
-    session?.conta?.id ? obterQuantidadeCarrinho(session.conta.id) : 0
-  );
+  const { itens } = useCart();
+  const cartCount = itens.length;
   const [prevUserId, setPrevUserId] = useState(session?.conta?.id);
   if (session?.conta?.id !== prevUserId) {
     setPrevUserId(session?.conta?.id);
     setUnreadChatCount(session?.conta?.id ? obterTotalNaoLidas(session.conta.id) : 0);
-    setCartCount(session?.conta?.id ? obterQuantidadeCarrinho(session.conta.id) : 0);
   }
 
   function closeMenus() {
@@ -128,26 +123,6 @@ export function Header({
       window.removeEventListener("storage", handleStorage);
     };
   }, [session?.conta?.id, session?.token]);
-
-  useEffect(() => {
-    const userId = session?.conta?.id;
-    const syncCartCount = () => {
-      setCartCount(userId ? obterQuantidadeCarrinho(userId) : 0);
-    };
-    const handleCartStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === CART_STORAGE_KEY) {
-        syncCartCount();
-      }
-    };
-
-    syncCartCount();
-    window.addEventListener("safra:cart-updated", syncCartCount);
-    window.addEventListener("storage", handleCartStorage);
-    return () => {
-      window.removeEventListener("safra:cart-updated", syncCartCount);
-      window.removeEventListener("storage", handleCartStorage);
-    };
-  }, [session?.conta?.id]);
 
   function openDialog(feature: Parameters<OpenDevelopmentDialog>[0]) {
     // Preserve the trigger until the native dialog takes focus.

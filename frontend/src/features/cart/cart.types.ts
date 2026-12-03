@@ -17,13 +17,14 @@ export interface CartItemSnapshot {
   farmName: string;
   vendedorId: string;
   vendedorNome: string;
-  fotoCapa?: string;
+  fotoCapa?: string | null;
   resumoQuantidade: string;
 }
 
 export interface CartItem {
   anuncioId: string;
   adicionadoEm: string;
+  disponivel: boolean;
   snapshot: CartItemSnapshot;
   frete: CartItemFreight;
 }

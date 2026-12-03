@@ -31,7 +31,7 @@ export interface Order {
     categoria: "ANIMAL" | "GRAOS";
     cidade: string;
     uf: string;
-    fotoCapa?: string;
+    fotoCapa?: string | null;
     resumoQuantidade: string;
   };
   valorLote: number;
@@ -39,10 +39,10 @@ export interface Order {
   valorFrete: number;
   valorTotal: number;
   status: OrderStatus;
-  comprovante?: OrderPaymentReceipt;
-  enviadoEm?: string;
-  recebidoEm?: string;
-  observacaoEntrega?: string;
+  comprovante?: OrderPaymentReceipt | null;
+  enviadoEm?: string | null;
+  recebidoEm?: string | null;
+  observacaoEntrega?: string | null;
   criadoEm: string;
   expiraEm: string;
   atualizadoEm: string;

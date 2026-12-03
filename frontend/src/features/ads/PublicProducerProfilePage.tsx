@@ -10,11 +10,7 @@ import { GRAIN_PACKAGING_LABELS, obterFotoCapa, obterTagsAnuncio } from "./ads.t
 import type { MarketplaceAd } from "./ads.types";
 import { listarAnunciosPublicosProdutor, obterPerfilProdutorPublico } from "./adsStorage";
 import type { PublicProducerProfile } from "./adsStorage";
-import {
-  formatarNotaMedia,
-  listarAvaliacoesRecebidas,
-  obterResumoReputacao,
-} from "../reviews/reviewsStorage";
+import { formatarNotaMedia } from "../reviews/reputation";
 import "../reviews/reviews.css";
 import "./ads.css";
 
@@ -24,14 +20,6 @@ export function PublicProducerProfilePage() {
   const [profile, setProfile] = useState<PublicProducerProfile | null>(null);
   const [ads, setAds] = useState<MarketplaceAd[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [, setReviewsTick] = useState(0);
-
-  useEffect(() => {
-    const onReviewsUpdated = () => setReviewsTick((t) => t + 1);
-    window.addEventListener("safra:reviews-updated", onReviewsUpdated);
-    return () => window.removeEventListener("safra:reviews-updated", onReviewsUpdated);
-  }, []);
-
   useEffect(() => {
     if (!id) return;
     let isMounted = true;
@@ -120,7 +108,7 @@ export function PublicProducerProfilePage() {
                     showUnverifiedLabel
                   />
                   {(() => {
-                    const rep = obterResumoReputacao(profile.id);
+                    const rep = profile.reputacao ?? { media: 0, total: 0 };
                     if (rep.total === 0) {
                       return (
                         <span className="reputation-pill reputation-pill--empty">
@@ -344,8 +332,8 @@ export function PublicProducerProfilePage() {
 
         {/* Seção de Avaliações Recebidas (US-034) */}
         {(() => {
-          const avaliacoes = listarAvaliacoesRecebidas(profile.id);
-          const rep = obterResumoReputacao(profile.id);
+          const avaliacoes = profile.avaliacoes ?? [];
+          const rep = profile.reputacao ?? { media: 0, total: 0 };
           return (
             <section
               className="producer-reviews-section"
@@ -371,8 +359,8 @@ export function PublicProducerProfilePage() {
                 </p>
               ) : (
                 <div className="producer-reviews-list">
-                  {avaliacoes.map((rev) => (
-                    <article key={rev.id} className="producer-review-card">
+                  {avaliacoes.map((rev, index) => (
+                    <article key={`${rev.criadoEm}-${index}`} className="producer-review-card">
                       <div className="producer-review-card__top">
                         <span className="producer-review-card__author">
                           {rev.autorNome}

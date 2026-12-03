@@ -57,14 +57,8 @@ import {
   alternarFavoritoStorage,
   verificarIsFavorito,
 } from "./favoritesStorage";
-import {
-  adicionarAoCarrinho,
-  estaNoCarrinho,
-} from "../cart/cartStorage";
-import {
-  formatarNotaMedia,
-  obterResumoReputacao,
-} from "../reviews/reviewsStorage";
+import { useCart } from "../cart/cartContext";
+import { formatarNotaMedia } from "../reviews/reputation";
 import "../reviews/reviews.css";
 import { LocationMapEmbed } from "./LocationMapEmbed";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "./locationAgro";
@@ -385,59 +379,30 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
     navigate(routes.chatAd(anuncio.id));
   }
 
-  // Estados do Carrinho de Lotes (US-039)
-  const [noCarrinho, setNoCarrinho] = useState(() =>
-    session?.conta?.id && id ? estaNoCarrinho(session.conta.id, id) : false
-  );
-  const [prevCartKey, setPrevCartKey] = useState(currentFavKey);
-  if (currentFavKey !== prevCartKey) {
-    setPrevCartKey(currentFavKey);
-    setNoCarrinho(session?.conta?.id && id ? estaNoCarrinho(session.conta.id, id) : false);
-  }
+  const { itens: cartItems, add: addToCart, busy: cartBusy } = useCart();
+  const noCarrinho = cartItems.some((item) => item.anuncioId === id);
 
   useEffect(() => {
-    const userId = session?.conta?.id;
-    const syncCart = () => {
-      setNoCarrinho(userId && id ? estaNoCarrinho(userId, id) : false);
-    };
-    window.addEventListener("safra:cart-updated", syncCart);
-    return () => window.removeEventListener("safra:cart-updated", syncCart);
-  }, [session?.conta?.id, id]);
+    if (!session?.token || !anuncio || anuncio.id !== id) return;
+    if (sessionStorage.getItem("safra_pending_cart") !== id) return;
+    sessionStorage.removeItem("safra_pending_cart");
+    void addToCart(id)
+      .then(() => setActiveToast("Lote adicionado ao seu carrinho!"))
+      .catch((error: Error) => setActiveToast(error.message));
+  }, [session?.token, anuncio, id, addToCart]);
 
-  useEffect(() => {
-    if (!session?.conta?.id || !anuncio || anuncio.id !== id) return;
-    const pendingCartId = sessionStorage.getItem("safra_pending_cart");
-    if (pendingCartId && pendingCartId === anuncio.id) {
-      sessionStorage.removeItem("safra_pending_cart");
-      const res = adicionarAoCarrinho(session.conta.id, anuncio);
-      if (res.adicionado || res.motivo === "duplicado") {
-        queueMicrotask(() => {
-          setNoCarrinho(true);
-          if (res.adicionado) {
-            setActiveToast("Lote adicionado ao seu carrinho!");
-          }
-        });
-      }
-    }
-  }, [session?.conta?.id, anuncio, id]);
-
-  function handleAdicionarAoCarrinho() {
+  async function handleAdicionarAoCarrinho() {
     if (!anuncio) return;
     if (!session) {
       sessionStorage.setItem("safra_pending_cart", anuncio.id);
       onOpenDialog?.("login");
       return;
     }
-    const res = adicionarAoCarrinho(session.conta.id, anuncio);
-    if (res.adicionado) {
-      setNoCarrinho(true);
+    try {
+      await addToCart(anuncio.id);
       setActiveToast("Lote adicionado ao seu carrinho!");
-    } else if (res.motivo === "duplicado") {
-      setNoCarrinho(true);
-    } else if (res.motivo === "proprietario") {
-      setActiveToast("Você não pode adicionar seu próprio anúncio ao carrinho.");
-    } else if (res.motivo === "indisponivel") {
-      setActiveToast("Este lote não está disponível para compra.");
+    } catch (error) {
+      setActiveToast(error instanceof Error ? error.message : "Não foi possível adicionar o lote.");
     }
   }
 
@@ -2397,6 +2362,7 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                       type="button"
                       className="button button--outline button--full ad-cart-cta-btn"
                       onClick={handleAdicionarAoCarrinho}
+                      disabled={cartBusy}
                     >
                       <Icon name="cart" />
                       <span>Adicionar ao Carrinho</span>
@@ -2524,9 +2490,7 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                       : `${anuncio.cidade} — ${anuncio.uf}`}
                   </span>
                   {(() => {
-                    const rep = obterResumoReputacao(
-                      producerProfile?.id || anuncio.vendedorId,
-                    );
+                    const rep = producerProfile?.reputacao ?? { media: 0, total: 0 };
                     if (rep.total === 0) return null;
                     return (
                       <span className="reputation-pill">

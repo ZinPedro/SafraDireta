@@ -7,13 +7,25 @@ import { VERIFIED_PRODUCER_TOOLTIP, VerifiedBadge } from "../../../components/Ve
 import { useAuth } from "../../../context/authContext";
 import { routes } from "../../../data/site";
 import { obterSeloVerificadoProdutor } from "../../admin/adminStorage";
-import { formatarNotaMedia, obterResumoReputacao } from "../../reviews/reviewsStorage";
+import { formatarNotaMedia } from "../../reviews/reputation";
+import { apiObterPerfilPublico } from "../../ads/adsApi";
 import "../../reviews/reviews.css";
 import { formatPhone, phoneDigits, sellerCategories } from "../profile";
 import type { UserProfileData } from "../profile";
 
 export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
   const { session } = useAuth();
+  const [reputation, setReputation] = useState<{ id: string; media: number | null; totalAvaliacoes: number }>();
+  const accountId = profile.account.id;
+  useEffect(() => {
+    let active = true;
+    void apiObterPerfilPublico(accountId)
+      .then(({ reputacao }) => {
+        if (active && reputacao) setReputation({ id: accountId, ...reputacao });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [accountId]);
   const [badgeFromEvent, setBadgeFromEvent] = useState<boolean | undefined>(undefined);
   const hasVerifiedBadge =
     badgeFromEvent !== undefined
@@ -66,8 +78,9 @@ export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
                   <p className="profile-preview__location"><Icon name="phone" /> {formattedPhone}</p>
                 )}
                 {(() => {
-                  const rep = obterResumoReputacao(profile.account.id);
-                  if (rep.total === 0) {
+                  const rep = reputation?.id === accountId ? reputation : undefined;
+                  if (!rep) return null;
+                  if (rep.totalAvaliacoes === 0) {
                     return (
                       <span className="reputation-pill reputation-pill--empty">
                         Ainda sem avaliações
@@ -76,8 +89,8 @@ export function PublicPreviewTab({ profile }: { profile: UserProfileData }) {
                   }
                   return (
                     <span className="reputation-pill">
-                      ★ {formatarNotaMedia(rep.media)} ({rep.total}{" "}
-                      {rep.total === 1 ? "avaliação" : "avaliações"})
+                      ★ {formatarNotaMedia(rep.media ?? 0)} ({rep.totalAvaliacoes}{" "}
+                      {rep.totalAvaliacoes === 1 ? "avaliação" : "avaliações"})
                     </span>
                   );
                 })()}

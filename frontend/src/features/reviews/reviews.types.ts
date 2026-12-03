@@ -11,9 +11,11 @@ export interface Review {
   avaliadoNome: string;
   papelAutor: "COMPRADOR" | "VENDEDOR";
   nota: ReviewRating;
-  comentario?: string;
+  comentario?: string | null;
   criadoEm: string;
 }
+
+export type PublicReview = Pick<Review, "anuncioTitulo" | "autorNome" | "papelAutor" | "nota" | "comentario" | "criadoEm">;
 
 export interface ReputationSummary {
   media: number;

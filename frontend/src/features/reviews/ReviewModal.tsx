@@ -7,7 +7,7 @@ interface ReviewModalProps {
   subtitulo: string;
   nomeAvaliado: string;
   onClose: () => void;
-  onSubmit: (nota: number, comentario: string) => void;
+  onSubmit: (nota: number, comentario: string) => Promise<void>;
 }
 
 const LABELS_NOTA: Record<number, string> = {
@@ -30,16 +30,26 @@ export function ReviewModal({
   const [comentario, setComentario] = useState("");
   const [erro, setErro] = useState<string | null>(null);
 
+  const [sending, setSending] = useState(false);
+
   const notaVisivel = hoverNota || nota;
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sending) return;
     if (nota < 1 || nota > 5) {
       setErro("Selecione de 1 a 5 estrelas para enviar sua avaliação.");
       return;
     }
     setErro(null);
-    onSubmit(nota, comentario);
+    setSending(true);
+    try {
+      await onSubmit(nota, comentario);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Não foi possível enviar a avaliação.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -138,7 +148,7 @@ export function ReviewModal({
           >
             Cancelar
           </button>
-          <button type="submit" className="button button--primary">
+          <button type="submit" disabled={sending} className="button button--primary">
             Enviar Avaliação
           </button>
         </div>

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Icon } from "../../components/Icon";
 import { useAuth } from "../../context/authContext";
@@ -17,10 +17,8 @@ import {
   validarValidadeCartao,
 } from "./cardValidation";
 import type { Order } from "./orders.types";
-import {
-  obterPedidoPorId,
-  processarPagamentoPedido,
-} from "./ordersStorage";
+import { obterPedido, pagarPedido } from "./ordersApi";
+import { OrderChatButton } from "./OrderChatButton";
 import "./orders.css";
 
 interface PaymentPageProps {
@@ -39,11 +37,15 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
   const { session } = useAuth();
   const userId = session?.conta?.id || "";
 
-  const [prevPedidoId, setPrevPedidoId] = useState(pedidoId ?? "");
-  const [pedido, setPedido] = useState<Order | null>(() =>
-    pedidoId ? obterPedidoPorId(pedidoId) : null,
-  );
-  const [paidOrder, setPaidOrder] = useState<Order | null>(null);
+  const token = session?.token;
+  const requestKey = token && pedidoId ? `${token}:${pedidoId}` : null;
+  const [orderState, setOrderState] = useState<{ key: string; pedido: Order | null; error?: string }>();
+  const currentOrder = orderState?.key === requestKey ? orderState : undefined;
+  const pedido = currentOrder?.pedido ?? null;
+  const paidOrder = pedido?.compradorId === userId && pedido.comprovante ? pedido : null;
+  const [submitting, setSubmitting] = useState(false);
+  const attempt = useRef<{ key: string; id: string } | null>(null);
+  const revision = useRef(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Campos do formulário (nunca persistidos no localStorage)
@@ -56,23 +58,33 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  if ((pedidoId ?? "") !== prevPedidoId) {
-    setPrevPedidoId(pedidoId ?? "");
-    setPedido(pedidoId ? obterPedidoPorId(pedidoId) : null);
-    setPaidOrder(null);
-    setFormErrors({});
-    setSubmitError(null);
-  }
-
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
+    if (!token || !pedidoId || !requestKey) return;
+    const request = new AbortController();
+    const load = () => {
+      const startedAt = revision.current;
       setNowMs(Date.now());
-      if (pedidoId) {
-        setPedido(obterPedidoPorId(pedidoId));
-      }
-    }, 30_000);
-    return () => window.clearInterval(intervalId);
-  }, [pedidoId]);
+      void obterPedido(token, pedidoId, request.signal)
+        .then((pedido) => {
+          if (!request.signal.aborted && startedAt === revision.current) {
+            setOrderState({ key: requestKey, pedido });
+          }
+        })
+        .catch((error: Error) => {
+          if (!request.signal.aborted && startedAt === revision.current) {
+            setOrderState((current) => current?.key === requestKey && current.pedido
+              ? current
+              : { key: requestKey, pedido: null, error: error.message });
+          }
+        });
+    };
+    load();
+    const intervalId = window.setInterval(load, 30_000);
+    return () => {
+      request.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [token, pedidoId, requestKey]);
 
   if (!session) {
     return (
@@ -144,12 +156,11 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
             </dl>
 
             <div className="payment-receipt-actions">
-              <Link
-                to={routes.chatAd(paidOrder.anuncioId)}
-                className="button button--primary"
-              >
-                <Icon name="chat" /> Combinar logística no chat
-              </Link>
+              {token && (
+                <OrderChatButton anuncioId={paidOrder.anuncioId} token={token} className="button button--primary">
+                  <Icon name="chat" /> Combinar logística no chat
+                </OrderChatButton>
+              )}
               <Link to={routes.orders} className="button button--outline">
                 Ir para Meus Pedidos
               </Link>
@@ -160,13 +171,17 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
     );
   }
 
+  if (requestKey && !currentOrder) {
+    return <p className="container" role="status">Carregando pedido...</p>;
+  }
+
   if (!pedido || pedido.compradorId !== userId) {
     return (
       <section className="orders-page">
         <div className="container">
           <div className="orders-empty-card">
             <Icon name="alert" className="orders-empty-card__icon" />
-            <h1>Pedido não encontrado</h1>
+            <h1>{currentOrder?.error || "Pedido não encontrado"}</h1>
             <p>
               Este pedido não existe ou não pertence à sua conta autenticada.
             </p>
@@ -214,9 +229,9 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
     Math.ceil((new Date(pedido.expiraEm).getTime() - nowMs) / 60_000),
   );
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!pedido) return;
+    if (!pedido || !token || !requestKey || submitting) return;
 
     const errs: Record<string, string> = {};
     if (!validarLuhn(cardNumber)) {
@@ -242,23 +257,34 @@ export function PaymentPage({ onOpenDialog }: PaymentPageProps) {
     setFormErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    const digits = somenteDigitos(cardNumber);
-    const res = processarPagamentoPedido({
-      pedidoId: pedido.id,
-      compradorId: userId,
-      bandeira: brand,
-      ultimos4Digitos: digits.slice(-4),
-      parcelas: selectedInstallment.parcelas,
-      valorParcela: selectedInstallment.valorParcela,
-    });
-
-    if (!res.ok || !res.pedido) {
-      setSubmitError(res.erro || "Não foi possível processar o pagamento.");
-      setPedido(obterPedidoPorId(pedido.id));
-      return;
+    const ultimosQuatro = somenteDigitos(cardNumber).slice(-4);
+    const parcelas = selectedInstallment.parcelas;
+    const attemptKey = `${requestKey}:${brand}:${ultimosQuatro}:${parcelas}`;
+    if (attempt.current?.key !== attemptKey) {
+      attempt.current = { key: attemptKey, id: crypto.randomUUID() };
     }
-
-    setPaidOrder(res.pedido);
+    setSubmitting(true);
+    setSubmitError(null);
+    revision.current += 1;
+    try {
+      const pago = await pagarPedido(token, pedido.id, {
+        bandeira: brand,
+        ultimosQuatro,
+        parcelas,
+        idTentativa: attempt.current.id,
+      });
+      revision.current += 1;
+      setOrderState({ key: requestKey, pedido: pago });
+      setCardNumber("");
+      setCardHolder("");
+      setCardExpiry("");
+      setCardCvv("");
+      setHolderDoc("");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Não foi possível processar o pagamento.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (

@@ -1,3 +1,4 @@
+import type { PublicReview, ReputationSummary } from "../reviews/reviews.types";
 import { getSession } from "../../context/session";
 import type { Session } from "../../context/session";
 import { criarNotificacao } from "../notifications/notificationsStorage";
@@ -53,7 +54,6 @@ import {
 } from "./ads.types";
 import type {
   AdModelTemplate,
-  AdStatus,
   AnimalLotAd,
   CreateAnimalAdInput,
   CreateGrainAdInput,
@@ -115,6 +115,8 @@ export interface PublicProducerProfile {
   hasVerifiedBadge: boolean;
   seloVerificado: boolean;
   bannerUrl?: string;
+  reputacao?: ReputationSummary;
+  avaliacoes?: PublicReview[];
 }
 
 function isDataOrLargeUrl(url?: string): boolean {
@@ -211,61 +213,10 @@ export function carregarDoStorage(): MarketplaceAd[] {
       return item;
     });
 
-    // Expiração automática de reservas de pedido (TTL 30 min — US-040)
-    let adsFinal = limpos;
-    try {
-      const ordersRaw = localStorage.getItem("safradireta_orders_v1");
-      if (ordersRaw) {
-        const orders = JSON.parse(ordersRaw);
-        if (Array.isArray(orders) && orders.length > 0) {
-          const agora = Date.now();
-          const expiredAdIds = new Set<string>();
-          let mudouPedidos = false;
-          const ordersAtualizados = orders.map((o) => {
-            if (
-              o &&
-              o.status === "AGUARDANDO_PAGAMENTO" &&
-              o.expiraEm &&
-              agora > new Date(o.expiraEm).getTime()
-            ) {
-              mudouPedidos = true;
-              if (o.anuncioId) expiredAdIds.add(o.anuncioId);
-              return {
-                ...o,
-                status: "EXPIRADO",
-                atualizadoEm: new Date(agora).toISOString(),
-              };
-            }
-            return o;
-          });
-
-          if (mudouPedidos) {
-            localStorage.setItem(
-              "safradireta_orders_v1",
-              JSON.stringify(ordersAtualizados),
-            );
-            if (typeof window !== "undefined") {
-              window.dispatchEvent(new CustomEvent("safra:orders-updated"));
-            }
-            if (expiredAdIds.size > 0) {
-              adsFinal = limpos.map((a) =>
-                expiredAdIds.has(a.id) && a.status === "PAUSADO"
-                  ? { ...a, status: "ATIVO" as const }
-                  : a,
-              );
-              precisaLimpeza = true;
-            }
-          }
-        }
-      }
-    } catch {
-      /* ignore order expiration check errors */
-    }
-
     if (precisaLimpeza) {
-      salvarNoStorage(adsFinal);
+      salvarNoStorage(limpos);
     }
-    return adsFinal;
+    return limpos;
   } catch {
     return [];
   }
@@ -569,95 +520,42 @@ export async function listarAnunciosMercado(
   return resultado;
 }
 
-export async function listarMeusAnuncios(vendedorId: string): Promise<MarketplaceAd[]> {
-  await new Promise((resolve) => setTimeout(resolve, 80));
+export async function listarMeusAnuncios(vendedorId: string, idsDosPedidos: string[] = []): Promise<MarketplaceAd[]> {
   const session = getSession();
   const anuncios = carregarDoStorage();
 
-  if (session?.token && (session.conta.id === vendedorId || session.conta.tipo === "ADMIN")) {
-    let alterouStorage = false;
-    const knownIds = new Set<string>();
-
-    for (const a of anuncios) {
-      knownIds.add(a.id);
-    }
-
-    const idsCandidatos = new Set<string>();
+  if (session?.token && session.conta.id === vendedorId) {
+    const token = session.token;
+    const idsCandidatos = new Set([
+      ...idsDosPedidos,
+      ...anuncios.filter((a) => a.vendedorId === vendedorId).map((a) => a.id),
+    ]);
     try {
-      const catalogo = await apiListarCatalogoPublico({ tamanhoPagina: 100 });
-      if (catalogo?.itens && Array.isArray(catalogo.itens)) {
-        for (const item of catalogo.itens) {
-          if (item?.id) {
-            idsCandidatos.add(String(item.id));
-          }
-        }
+      for (let pagina = 1; ; pagina += 1) {
+        const { itens, total } = await apiListarCatalogoPublico({ vendedorId, pagina, tamanho: 50 });
+        for (const item of itens) idsCandidatos.add(String(item.id));
+        if (!itens.length || pagina * 50 >= total) break;
       }
     } catch {
-      /* fallback se offline */
+      // Anúncios conhecidos ainda podem ser consultados na rota do proprietário.
     }
 
-    idsCandidatos.add("0ab3a44a-82bb-48e1-a6a0-abc2878660d1");
-
-    for (const idCandidato of idsCandidatos) {
-      if (!knownIds.has(idCandidato)) {
-        try {
-          const apiAd = await apiObterAnuncioDono(idCandidato, session.token);
-          if (apiAd && (apiAd.vendedorId === vendedorId || session.conta.tipo === "ADMIN")) {
-            const adaptado = adaptarAnuncioDaApiParaFrontend(apiAd);
-            anuncios.unshift(adaptado);
-            knownIds.add(idCandidato);
-            alterouStorage = true;
-          }
-        } catch {
-          // Não pertence a este vendedor ou não existe
-        }
+    let alterouStorage = false;
+    for (const id of idsCandidatos) {
+      try {
+        const apiAd = await apiObterAnuncioDono(id, token);
+        if (apiAd.vendedorId !== vendedorId) continue;
+        const index = anuncios.findIndex((a) => a.id === id);
+        const adaptado = adaptarAnuncioDaApiParaFrontend(apiAd, anuncios[index]);
+        if (index === -1) anuncios.unshift(adaptado);
+        else anuncios[index] = adaptado;
+        alterouStorage = true;
+      } catch {
+        // Preserva os anúncios locais que não puderam ser carregados.
       }
     }
 
-    for (let i = 0; i < anuncios.length; i++) {
-      const ad = anuncios[i];
-      if (ad.vendedorId === vendedorId && ad.id) {
-        try {
-          const apiAd = await apiObterAnuncioDono(ad.id, session.token);
-          if (apiAd) {
-            const statusAtualizado: AdStatus =
-              apiAd.estadoComercial === "ATIVO" ||
-              apiAd.estadoComercial === "PAUSADO" ||
-              apiAd.estadoComercial === "VENDIDO" ||
-              apiAd.estadoComercial === "CANCELADO"
-                ? apiAd.estadoComercial
-                : ad.status;
-
-            const isLocalEncerrado = ad.status === "VENDIDO" || ad.status === "CANCELADO";
-            if (!isLocalEncerrado && ad.status !== statusAtualizado) {
-              ad.status = statusAtualizado;
-              alterouStorage = true;
-            }
-            if (apiAd.encerradoEm && ad.encerradoEm !== apiAd.encerradoEm) {
-              ad.encerradoEm = apiAd.encerradoEm;
-              alterouStorage = true;
-            }
-            if (apiAd.motivoEncerramento && ad.motivoEncerramento !== apiAd.motivoEncerramento) {
-              ad.motivoEncerramento = apiAd.motivoEncerramento;
-              alterouStorage = true;
-            }
-            if (
-              apiAd.observacoesEncerramento &&
-              ad.observacoesEncerramento !== apiAd.observacoesEncerramento
-            ) {
-              ad.observacoesEncerramento = apiAd.observacoesEncerramento;
-              alterouStorage = true;
-            }
-          }
-        } catch {
-          /* mantém local se não conseguir verificar */
-        }
-      }
-    }
-
-    if (alterouStorage) {
-      salvarNoStorage(anuncios);
-    }
+    if (alterouStorage) salvarNoStorage(anuncios);
   }
 
   const hidratados = anuncios
@@ -847,6 +745,11 @@ export async function obterPerfilProdutorPublico(vendedorId: string): Promise<Pu
 
       return {
         id: apiPerfil.id,
+        reputacao: apiPerfil.reputacao ? {
+          media: apiPerfil.reputacao.media ?? 0,
+          total: apiPerfil.reputacao.totalAvaliacoes,
+        } : undefined,
+        avaliacoes: apiPerfil.avaliacoes,
         nome: apiPerfil.nome || "Produtor Rural",
         avatarUrl,
         bannerUrl,
@@ -1023,7 +926,18 @@ export async function listarTodosProdutoresPublicos(): Promise<PublicProducerLis
   await new Promise((resolve) => setTimeout(resolve, 60));
 
   const session = getSession();
-  const todosAnuncios = carregarDoStorage();
+  let todosAnuncios = carregarDoStorage();
+  try {
+    const ativos: MarketplaceAd[] = [];
+    for (let pagina = 1; ; pagina += 1) {
+      const { itens, total } = await apiListarCatalogoPublico({ pagina, tamanho: 50 });
+      ativos.push(...itens.map((item) => adaptarAnuncioDaApiParaFrontend(item)));
+      if (!itens.length || pagina * 50 >= total) break;
+    }
+    todosAnuncios = ativos;
+  } catch {
+    // Usa o catálogo local quando o catálogo público está indisponível.
+  }
   const produtoresAdmin = listarProdutoresAdmin();
 
   // Mapeia contagem de anúncios ativos por vendedorId
@@ -1947,47 +1861,3 @@ export {
   contarSolicitacoesPendentesAnuncio,
   revogarAcessoDocumentos,
 } from "./adsDocumentStorage";
-
-/**
- * Atualiza o status de um anúncio localmente durante reserva/cancelamento/expiração de pedido (US-040).
- */
-export function atualizarStatusReservaAnuncioLocal(
-  anuncioId: string,
-  novoStatus: "ATIVO" | "PAUSADO",
-): boolean {
-  const anuncios = carregarDoStorage();
-  const idx = anuncios.findIndex((a) => a.id === anuncioId);
-  if (idx === -1) return false;
-  const atual = anuncios[idx];
-  if (
-    atual.status === "VENDIDO" ||
-    atual.status === "CANCELADO" ||
-    atual.status === "BLOQUEADO_MODERACAO" ||
-    atual.status === "PAUSADO_MODERACAO"
-  ) {
-    return false;
-  }
-  anuncios[idx] = { ...atual, status: novoStatus };
-  return salvarNoStorage(anuncios);
-}
-
-/**
- * Encerra definitivamente o anúncio como VENDIDO após confirmação do pagamento (US-043).
- */
-export function marcarAnuncioComoVendidoLocal(anuncioId: string): boolean {
-  const anuncios = carregarDoStorage();
-  const idx = anuncios.findIndex((a) => a.id === anuncioId);
-  if (idx === -1) return false;
-  const atual = anuncios[idx];
-  anuncios[idx] = {
-    ...atual,
-    status: "VENDIDO",
-    encerradoEm: new Date().toISOString(),
-    motivoEncerramento: "Venda concluída via SafraDireta",
-  };
-  return salvarNoStorage(anuncios);
-}
-
-
-
-

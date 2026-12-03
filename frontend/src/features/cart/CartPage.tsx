@@ -4,18 +4,9 @@ import { Icon } from "../../components/Icon";
 import { useAuth } from "../../context/authContext";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
-import type { MarketplaceAd } from "../ads/ads.types";
-import { obterAnuncioPorId } from "../ads/adsStorage";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "../ads/locationAgro";
-import { finalizarCompraCarrinho } from "../orders/ordersStorage";
-import type { CartItem } from "./cart.types";
-import {
-  CART_STORAGE_KEY,
-  aplicarDestinoATodosItens,
-  atualizarFreteItemCarrinho,
-  listarItensCarrinho,
-  removerDoCarrinho,
-} from "./cartStorage";
+import { loadUserProfile } from "../profile/profile";
+import { useCart, type FreightSelection } from "./cartContext";
 import "./cart.css";
 
 interface CartPageProps {
@@ -32,90 +23,63 @@ function formatBRL(value: number): string {
 export function CartPage({ onOpenDialog }: CartPageProps) {
   const { session } = useAuth();
   const navigate = useNavigate();
-  const userId = session?.conta?.id || "";
-
-  const [prevUserId, setPrevUserId] = useState(userId);
-  const [itens, setItens] = useState<CartItem[]>(() =>
-    userId ? listarItensCarrinho(userId) : [],
-  );
-  const [liveAds, setLiveAds] = useState<Record<string, MarketplaceAd | null>>({});
+  const token = session?.token;
+  const [profileLocation, setProfileLocation] = useState<{ token: string; cidade: string; uf: string }>();
+  const location = profileLocation?.token === token ? profileLocation : undefined;
+  const { itens, loading, busy, error, refresh, remove, quote, checkout } = useCart();
   const [bulkUf, setBulkUf] = useState("");
   const [bulkCidade, setBulkCidade] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [draftState, setDraftState] = useState<{ token: string | undefined; values: Record<string, FreightSelection> }>();
+  const drafts = draftState?.token === token ? draftState?.values ?? {} : {};
 
-  if (userId !== prevUserId) {
-    setPrevUserId(userId);
-    setItens(userId ? listarItensCarrinho(userId) : []);
-    setLiveAds({});
+  function setDrafts(update: (current: Record<string, FreightSelection>) => Record<string, FreightSelection>) {
+    setDraftState((current) => ({
+      token,
+      values: update(current?.token === token ? current?.values ?? {} : {}),
+    }));
   }
 
-  // Perfil do usuário logado (atalho)
-  const { cidade: perfilCidade, uf: perfilUf } = (() => {
-    if (!userId) return { cidade: "", uf: "" };
-    try {
-      const raw = localStorage.getItem(`safradireta_mock_profile:${userId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const cidade = (
-          parsed?.seller?.city ||
-          parsed?.address?.cidade ||
-          parsed?.city ||
-          ""
-        ) as string;
-        const uf = (
-          parsed?.seller?.state ||
-          parsed?.address?.uf ||
-          parsed?.state ||
-          ""
-        ) as string;
-        return { cidade: cidade.trim(), uf: uf.trim().toUpperCase() };
-      }
-    } catch {
-      /* ignore */
-    }
-    return { cidade: "", uf: "" };
-  })();
-
-  // Sincronização em tempo real com localStorage / eventos
   useEffect(() => {
-    if (!userId) return;
-    const sync = () => setItens(listarItensCarrinho(userId));
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === CART_STORAGE_KEY) sync();
-    };
-    window.addEventListener("safra:cart-updated", sync);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener("safra:cart-updated", sync);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [userId]);
-
-  // Verificar disponibilidade atualizada de cada lote
-  useEffect(() => {
-    if (!userId || itens.length === 0) return;
+    if (!token) return;
     let active = true;
-
-    Promise.all(
-      itens.map(async (item) => {
-        const ad = await obterAnuncioPorId(item.anuncioId);
-        return [item.anuncioId, ad] as const;
-      }),
-    ).then((entries) => {
-      if (!active) return;
-      const next: Record<string, MarketplaceAd | null> = {};
-      for (const [adId, ad] of entries) {
-        next[adId] = ad;
+    void loadUserProfile().then((result) => {
+      if (!active || !result.ok) return;
+      const { address, seller } = result.profile;
+      if (address.cidade && address.uf) {
+        setProfileLocation({ token, cidade: address.cidade, uf: address.uf });
+      } else if (seller?.city && seller.state) {
+        setProfileLocation({ token, cidade: seller.city, uf: seller.state });
       }
-      setLiveAds(next);
-    });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [token]);
 
-    return () => {
-      active = false;
-    };
-  }, [userId, itens]);
+  async function run(action: () => Promise<void>) {
+    setActionError(null);
+    setFeedbackMsg(null);
+    try {
+      await action();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Não foi possível atualizar o carrinho.");
+    }
+  }
+
+  function clearDrafts(ids: string[]) {
+    setDrafts((current) => Object.fromEntries(
+      Object.entries(current).filter(([id]) => !ids.includes(id)),
+    ));
+  }
+
+  function saveQuote(ids: string[], selection: FreightSelection) {
+    return run(async () => {
+      await quote(ids, selection);
+      clearDrafts(ids);
+      setFeedbackMsg("Frete atualizado.");
+    });
+  }
 
   if (!session) {
     return (
@@ -141,21 +105,8 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
     );
   }
 
-  const unavailableIds = new Set(
-    itens
-      .filter((item) => {
-        if (!(item.anuncioId in liveAds)) return false;
-        const ad = liveAds[item.anuncioId];
-        return ad === null || ad.status !== "ATIVO";
-      })
-      .map((item) => item.anuncioId),
-  );
-
-  const hasUnavailableItems = unavailableIds.size > 0;
-  const hasPendingSafraLogDestination = itens.some(
-    (item) =>
-      item.frete.modalidade === "SAFRALOG" && !item.frete.quote,
-  );
+  const hasUnavailableItems = itens.some((item) => !item.disponivel);
+  const hasPendingQuote = itens.some((item) => drafts[item.anuncioId]);
 
   const subtotalLotes = itens.reduce(
     (acc, item) => acc + item.snapshot.precoTotal,
@@ -166,20 +117,6 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
     0,
   );
   const totalGeral = subtotalLotes + totalFretes;
-
-  function handleAplicarDestinoGlobal() {
-    if (!bulkUf || !bulkCidade.trim()) return;
-    const atualizados = aplicarDestinoATodosItens(
-      userId,
-      bulkCidade,
-      bulkUf,
-      (adId) => liveAds[adId] ?? null,
-    );
-    setItens(atualizados);
-    setFeedbackMsg(
-      `Destino ${bulkCidade.trim()} - ${bulkUf} aplicado e fretes SafraLog recalculados.`,
-    );
-  }
 
   return (
     <section className="cart-page" aria-labelledby="cart-page-title">
@@ -198,7 +135,18 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
           </Link>
         </header>
 
-        {itens.length === 0 ? (
+        {actionError && <p className="cart-summary__warning" role="alert">{actionError}</p>}
+        {error && (
+          <div role="alert">
+            <p>{error}</p>
+            <button type="button" className="button button--outline" onClick={refresh}>
+              Recarregar carrinho
+            </button>
+          </div>
+        )}
+        {loading ? (
+          <p role="status">Carregando seu carrinho...</p>
+        ) : itens.length === 0 && !error ? (
           <div className="cart-empty-card">
             <Icon name="cart" className="cart-empty-card__icon" />
             <h2>Seu carrinho está vazio</h2>
@@ -210,7 +158,7 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
               Explorar o Mercado
             </Link>
           </div>
-        ) : (
+        ) : itens.length > 0 && (
           <div className="cart-layout">
             <div className="cart-main">
               {/* Atalho de Destino Único */}
@@ -223,20 +171,18 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                   </span>
                 </div>
 
-                {perfilCidade && perfilUf && (
+                {location && (
                   <div className="cart-bulk-destination__shortcut">
                     <button
                       type="button"
                       className="market-location-shortcut__btn"
                       onClick={() => {
-                        setBulkUf(perfilUf);
-                        setBulkCidade(perfilCidade);
+                        setBulkUf(location.uf);
+                        setBulkCidade(location.cidade);
                       }}
                     >
                       <Icon name="location" />
-                      <span>
-                        Usar cidade do meu perfil ({perfilCidade} - {perfilUf})
-                      </span>
+                      Usar cidade do meu perfil ({location.cidade} - {location.uf})
                     </button>
                   </div>
                 )}
@@ -282,8 +228,10 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                   <button
                     type="button"
                     className="button button--primary"
-                    disabled={!bulkUf || !bulkCidade.trim()}
-                    onClick={handleAplicarDestinoGlobal}
+                    disabled={busy || !bulkUf || !bulkCidade.trim() || hasUnavailableItems}
+                    onClick={() => saveQuote(itens.map((item) => item.anuncioId), {
+                      modalidade: "SAFRALOG", destinoCidade: bulkCidade, destinoUf: bulkUf,
+                    })}
                   >
                     Aplicar destino a todos os lotes
                   </button>
@@ -299,8 +247,12 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
               {/* Lista de Lotes */}
               <div className="cart-items-list">
                 {itens.map((item) => {
-                  const isUnavailable = unavailableIds.has(item.anuncioId);
-                  const liveAd = liveAds[item.anuncioId] ?? null;
+                  const isUnavailable = !item.disponivel;
+                  const draft = drafts[item.anuncioId];
+                  const selection = draft ?? item.frete;
+                  function selectFreight(value: FreightSelection) {
+                    setDrafts((current) => ({ ...current, [item.anuncioId]: value }));
+                  }
                   const datalistId = `cart-item-cities-${item.anuncioId}`;
 
                   return (
@@ -316,9 +268,7 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                           <div>
                             <strong>Lote indisponível no momento</strong>
                             <p>
-                              Este anúncio não está mais ativo (
-                              {liveAd ? liveAd.status : "removido"}). Remova-o
-                              para prosseguir com a compra.
+                              Remova este lote para prosseguir com a compra.
                             </p>
                           </div>
                         </div>
@@ -329,7 +279,7 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                           to={routes.adDetail(item.anuncioId)}
                           className="cart-item-card__thumb"
                         >
-                          {item.snapshot.fotoCapa ? (
+                          {!isUnavailable && item.snapshot.fotoCapa ? (
                             <img
                               src={item.snapshot.fotoCapa}
                               alt={item.snapshot.titulo}
@@ -372,13 +322,11 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                           <button
                             type="button"
                             className="cart-item-remove-btn"
-                            onClick={() => {
-                              const next = removerDoCarrinho(
-                                userId,
-                                item.anuncioId,
-                              );
-                              setItens(next);
-                            }}
+                            disabled={busy}
+                            onClick={() => run(async () => {
+                              await remove(item.anuncioId);
+                              clearDrafts([item.anuncioId]);
+                            })}
                           >
                             <Icon name="trash" /> Remover
                           </button>
@@ -393,20 +341,18 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                             <button
                               type="button"
                               className={`cart-freight-tab ${
-                                item.frete.modalidade === "SAFRALOG"
+                                selection.modalidade === "SAFRALOG"
                                   ? "cart-freight-tab--active"
                                   : ""
                               }`}
+                              disabled={busy || isUnavailable}
                               onClick={() => {
-                                const next = atualizarFreteItemCarrinho(
-                                  userId,
-                                  item.anuncioId,
-                                  liveAd,
-                                  "SAFRALOG",
-                                  item.frete.destinoCidade || perfilCidade,
-                                  item.frete.destinoUf || perfilUf,
-                                );
-                                setItens(next);
+                                if (selection.modalidade === "SAFRALOG") return;
+                                selectFreight({
+                                  modalidade: "SAFRALOG",
+                                  destinoCidade: selection.destinoCidade || location?.cidade,
+                                  destinoUf: selection.destinoUf || location?.uf,
+                                });
                               }}
                             >
                               🚚 SafraLog
@@ -414,45 +360,27 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                             <button
                               type="button"
                               className={`cart-freight-tab ${
-                                item.frete.modalidade === "FOB"
+                                selection.modalidade === "FOB"
                                   ? "cart-freight-tab--active"
                                   : ""
                               }`}
-                              onClick={() => {
-                                const next = atualizarFreteItemCarrinho(
-                                  userId,
-                                  item.anuncioId,
-                                  liveAd,
-                                  "FOB",
-                                  item.frete.destinoCidade,
-                                  item.frete.destinoUf,
-                                );
-                                setItens(next);
-                              }}
+                              disabled={busy || isUnavailable}
+                              onClick={() => saveQuote([item.anuncioId], { modalidade: "FOB" })}
                             >
                               🏭 Retirada Própria (FOB — R$ 0,00)
                             </button>
                           </div>
                         </div>
 
-                        {item.frete.modalidade === "SAFRALOG" ? (
+                        {selection.modalidade === "SAFRALOG" ? (
                           <div className="cart-item-freight__safra">
                             <div className="cart-item-freight__inputs">
                               <select
                                 aria-label={`UF de destino para ${item.snapshot.titulo}`}
                                 className="market-location-select"
-                                value={item.frete.destinoUf}
-                                onChange={(e) => {
-                                  const next = atualizarFreteItemCarrinho(
-                                    userId,
-                                    item.anuncioId,
-                                    liveAd,
-                                    "SAFRALOG",
-                                    "",
-                                    e.target.value,
-                                  );
-                                  setItens(next);
-                                }}
+                                value={selection.destinoUf ?? ""}
+                                disabled={busy || isUnavailable}
+                                onChange={(e) => selectFreight({ modalidade: "SAFRALOG", destinoUf: e.target.value, destinoCidade: "" })}
                               >
                                 <option value="">UF...</option>
                                 {UFS_BRASIL.map((estado) => (
@@ -467,30 +395,30 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                                 list={datalistId}
                                 className="market-number-input market-location-input"
                                 placeholder="Município de destino..."
-                                value={item.frete.destinoCidade}
-                                disabled={!item.frete.destinoUf}
-                                onChange={(e) => {
-                                  const next = atualizarFreteItemCarrinho(
-                                    userId,
-                                    item.anuncioId,
-                                    liveAd,
-                                    "SAFRALOG",
-                                    e.target.value,
-                                    item.frete.destinoUf,
-                                  );
-                                  setItens(next);
-                                }}
+                                value={selection.destinoCidade ?? ""}
+                                disabled={busy || isUnavailable || !selection.destinoUf}
+                                onChange={(e) => selectFreight({ ...selection, destinoCidade: e.target.value })}
                               />
                               <datalist id={datalistId}>
                                 {obterTodosMunicipiosPorUf(
-                                  item.frete.destinoUf,
+                                  selection.destinoUf ?? "",
                                 ).map((cidade) => (
                                   <option key={cidade} value={cidade} />
                                 ))}
                               </datalist>
                             </div>
 
-                            {item.frete.quote ? (
+                            {draft && (
+                              <button
+                                type="button"
+                                className="button button--outline button--small"
+                                disabled={busy || isUnavailable || !draft.destinoUf || !draft.destinoCidade?.trim()}
+                                onClick={() => saveQuote([item.anuncioId], draft)}
+                              >
+                                Calcular frete
+                              </button>
+                            )}
+                            {!draft && item.frete.quote ? (
                               <div className="cart-item-freight__quote">
                                 <span>
                                   {item.frete.quote.numeroViagens}x{" "}
@@ -554,16 +482,9 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                 </p>
               )}
 
-              {!hasUnavailableItems && hasPendingSafraLogDestination && (
+              {!hasUnavailableItems && hasPendingQuote && (
                 <p className="cart-summary__hint">
-                  Defina o município de destino nos lotes com SafraLog (ou alterne
-                  para FOB) antes de finalizar.
-                </p>
-              )}
-
-              {checkoutError && (
-                <p className="cart-summary__warning" role="alert">
-                  {checkoutError}
+                  Confirme o cálculo do frete ou selecione retirada na origem antes de finalizar.
                 </p>
               )}
 
@@ -571,9 +492,9 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                 <button
                   type="button"
                   className="button button--primary button--large button--full"
-                  disabled={hasUnavailableItems || hasPendingSafraLogDestination}
+                  disabled={busy || Boolean(error) || hasUnavailableItems || hasPendingQuote}
                   onClick={() => {
-                    setCheckoutError(null);
+                    setActionError(null);
                     setIsConfirmOpen(true);
                   }}
                 >
@@ -593,29 +514,16 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                     <button
                       type="button"
                       className="button button--primary button--full"
-                      onClick={() => {
-                        const res = finalizarCompraCarrinho({
-                          compradorId: userId,
-                          compradorNome: session.conta.nome,
-                          itens,
-                          resolverAnuncio: (id) => liveAds[id] ?? null,
-                        });
-                        if (!res.ok) {
-                          setCheckoutError(
-                            res.erro || "Não foi possível gerar os pedidos.",
-                          );
-                          setIsConfirmOpen(false);
-                          return;
-                        }
-                        const qtd = res.pedidos?.length ?? itens.length;
+                      disabled={busy || Boolean(error) || hasUnavailableItems || hasPendingQuote}
+                      onClick={() => run(async () => {
+                        setIsConfirmOpen(false);
+                        const qtd = await checkout();
                         navigate(routes.orders, {
                           state: {
-                            toastMessage: `${qtd} ${
-                              qtd === 1 ? "pedido gerado" : "pedidos gerados"
-                            } com sucesso! Reserva garantida por 30 minutos.`,
+                            toastMessage: `${qtd} ${qtd === 1 ? "pedido gerado" : "pedidos gerados"} com sucesso. Reserva válida por 30 minutos.`,
                           },
                         });
-                      }}
+                      })}
                     >
                       Confirmar e Gerar Pedidos
                     </button>

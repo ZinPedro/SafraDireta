@@ -5,18 +5,10 @@ import { useAuth } from "../../context/authContext";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import type { Order, OrderStatus } from "./orders.types";
-import {
-  ORDERS_STORAGE_KEY,
-  cancelarPedidoReserva,
-  confirmarRecebimentoPedido,
-  listarPedidosComprador,
-} from "./ordersStorage";
+import { cancelarReserva, confirmarRecebimento, enviarAvaliacao } from "./ordersApi";
+import { useOrders } from "./useOrders";
+import { OrderChatButton } from "./OrderChatButton";
 import { ReviewModal } from "../reviews/ReviewModal";
-import {
-  REVIEWS_STORAGE_KEY,
-  criarAvaliacao,
-  obterAvaliacaoDoUsuarioNoPedido,
-} from "../reviews/reviewsStorage";
 import "./orders.css";
 
 interface OrdersPageProps {
@@ -78,11 +70,9 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
   const initialToast =
     (location.state as { toastMessage?: string } | null)?.toastMessage ?? null;
 
-  const userId = session?.conta?.id || "";
-  const [prevUserId, setPrevUserId] = useState(userId);
-  const [pedidos, setPedidos] = useState<Order[]>(() =>
-    userId ? listarPedidosComprador(userId) : [],
-  );
+  const token = session?.token;
+  const { orders: pedidos, reviews, error: loadError, loading, updateOrder, updateReview } = useOrders(token, "comprador");
+  const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<OrderFilterTab>("TODOS");
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(initialToast);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -91,41 +81,10 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
   const [confirmDeliveryOrder, setConfirmDeliveryOrder] = useState<Order | null>(null);
   const [deliveryObs, setDeliveryObs] = useState("");
   const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
-  const [, setReviewsTick] = useState(0);
-
-  if (userId !== prevUserId) {
-    setPrevUserId(userId);
-    setPedidos(userId ? listarPedidosComprador(userId) : []);
-  }
-
   useEffect(() => {
-    if (!userId) return;
-    const sync = () => {
-      setNowMs(Date.now());
-      setPedidos(listarPedidosComprador(userId));
-      setReviewsTick((t) => t + 1);
-    };
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key === null ||
-        e.key === ORDERS_STORAGE_KEY ||
-        e.key === REVIEWS_STORAGE_KEY
-      ) {
-        sync();
-      }
-    };
-
-    const intervalId = window.setInterval(sync, 30_000);
-    window.addEventListener("safra:orders-updated", sync);
-    window.addEventListener("safra:reviews-updated", sync);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("safra:orders-updated", sync);
-      window.removeEventListener("safra:reviews-updated", sync);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, [userId]);
+    const intervalId = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   if (!session) {
     return (
@@ -167,17 +126,26 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
     (p) => p.status === "AGUARDANDO_PAGAMENTO",
   ).length;
 
-  function handleCancelarReserva(pedido: Order) {
+  async function runOrderAction(action: () => Promise<Order>, feedback: string) {
+    if (busy) return;
+    setBusy(true);
     setErrorMsg(null);
-    const res = cancelarPedidoReserva(pedido.id, userId);
-    if (!res.ok) {
-      setErrorMsg(res.erro || "Não foi possível cancelar a reserva.");
-      return;
+    try {
+      updateOrder(await action());
+      setFeedbackMsg(feedback);
+      setConfirmDeliveryOrder(null);
+      setDeliveryObs("");
+    } catch (error) {
+      setConfirmDeliveryOrder(null);
+      setErrorMsg(error instanceof Error ? error.message : "Não foi possível atualizar o pedido.");
+    } finally {
+      setBusy(false);
     }
-    setPedidos(listarPedidosComprador(userId));
-    setFeedbackMsg(
-      `Reserva ${pedido.codigo} cancelada. O lote "${pedido.loteSnapshot.titulo}" voltou a ficar ativo no mercado.`,
-    );
+  }
+
+  function handleCancelarReserva(pedido: Order) {
+    if (!token) return;
+    void runOrderAction(() => cancelarReserva(token, pedido.id), `Reserva ${pedido.codigo} cancelada.`);
   }
 
   return (
@@ -212,10 +180,10 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
           </div>
         )}
 
-        {errorMsg && (
+        {(errorMsg || loadError) && (
           <div className="orders-alert orders-alert--error" role="alert">
             <Icon name="alert" />
-            <span>{errorMsg}</span>
+            <span>{errorMsg || loadError}</span>
             <button
               type="button"
               className="orders-alert__close"
@@ -277,7 +245,7 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
             <Icon name="box" className="orders-empty-card__icon" />
             <h2>Nenhum pedido encontrado</h2>
             <p>
-              {pedidos.length === 0
+              {loading ? "Carregando seus pedidos..." : loadError ? loadError : pedidos.length === 0
                 ? "Você ainda não gerou pedidos. Adicione lotes ao carrinho para reservar e finalizar sua compra."
                 : "Nenhum pedido corresponde ao filtro selecionado."}
             </p>
@@ -315,7 +283,7 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                       to={routes.adDetail(pedido.anuncioId)}
                       className="order-card__thumb"
                     >
-                      {pedido.loteSnapshot.fotoCapa ? (
+                      {pedido.loteSnapshot.fotoCapa && (pedido.status === "EXPIRADO" || pedido.status === "CANCELADO") ? (
                         <img
                           src={pedido.loteSnapshot.fotoCapa}
                           alt={pedido.loteSnapshot.titulo}
@@ -401,17 +369,17 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                     )}
 
                     <div className="order-card__actions">
-                      <Link
-                        to={routes.chatAd(pedido.anuncioId)}
-                        className="button button--outline button--small"
-                      >
-                        <Icon name="chat" /> Chat do Lote
-                      </Link>
+                      {token && (
+                        <OrderChatButton anuncioId={pedido.anuncioId} token={token} className="button button--outline button--small">
+                          <Icon name="chat" /> Chat do Lote
+                        </OrderChatButton>
+                      )}
                       {pedido.status === "AGUARDANDO_PAGAMENTO" && (
                         <>
                           <button
                             type="button"
                             className="button button--ghost button--small order-cancel-btn"
+                            disabled={busy}
                             onClick={() => handleCancelarReserva(pedido)}
                           >
                             Cancelar Reserva
@@ -452,7 +420,7 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                       {pedido.status === "CONCLUIDO" &&
                         (() => {
                           const minhaAvaliacao =
-                            obterAvaliacaoDoUsuarioNoPedido(pedido.id, userId);
+                            reviews[pedido.id];
                           if (minhaAvaliacao) {
                             return (
                               <span className="my-review-badge">
@@ -597,16 +565,17 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
               />
             </div>
 
-            <p className="order-delivery-modal__chat-hint">
-              Houve alguma divergência na entrega?{" "}
-              <Link
-                to={routes.chatAd(confirmDeliveryOrder.anuncioId)}
-                onClick={() => setConfirmDeliveryOrder(null)}
-              >
-                Conversar com o vendedor no chat
-              </Link>{" "}
-              antes de confirmar.
-            </p>
+            {token && (
+              <div className="order-delivery-modal__chat-hint">
+                <OrderChatButton
+                  anuncioId={confirmDeliveryOrder.anuncioId}
+                  token={token}
+                  className="button button--outline button--small"
+                >
+                  Conversar com o vendedor
+                </OrderChatButton>
+              </div>
+            )}
 
             <div className="order-delivery-modal__actions">
               <button
@@ -619,25 +588,13 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
               <button
                 type="button"
                 className="button button--primary"
+                disabled={busy}
                 onClick={() => {
-                  const res = confirmarRecebimentoPedido(
-                    confirmDeliveryOrder.id,
-                    userId,
-                    deliveryObs,
+                  if (!token) return;
+                  void runOrderAction(
+                    () => confirmarRecebimento(token, confirmDeliveryOrder.id, deliveryObs),
+                    `Recebimento do pedido ${confirmDeliveryOrder.codigo} confirmado.`,
                   );
-                  if (!res.ok) {
-                    setErrorMsg(
-                      res.erro || "Não foi possível confirmar o recebimento.",
-                    );
-                    setConfirmDeliveryOrder(null);
-                    return;
-                  }
-                  setPedidos(listarPedidosComprador(userId));
-                  setFeedbackMsg(
-                    `Recebimento do pedido ${confirmDeliveryOrder.codigo} confirmado! Pedido concluído.`,
-                  );
-                  setConfirmDeliveryOrder(null);
-                  setDeliveryObs("");
                 }}
               >
                 <Icon name="check" /> Confirmar Recebimento
@@ -653,24 +610,11 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
           subtitulo={`Lote: ${reviewOrder.loteSnapshot.titulo}`}
           nomeAvaliado={reviewOrder.farmName || reviewOrder.vendedorNome}
           onClose={() => setReviewOrder(null)}
-          onSubmit={(nota, comentario) => {
-            const res = criarAvaliacao({
-              pedidoId: reviewOrder.id,
-              autorId: userId,
-              autorNome: session.conta.nome,
-              nota,
-              comentario,
-            });
-            if (!res.ok) {
-              setErrorMsg(res.erro || "Não foi possível enviar sua avaliação.");
-              setReviewOrder(null);
-              return;
-            }
+          onSubmit={async (nota, comentario) => {
+            if (!token) return;
+            updateReview(await enviarAvaliacao(token, reviewOrder.id, nota, comentario));
             setReviewOrder(null);
-            setReviewsTick((t) => t + 1);
-            setFeedbackMsg(
-              `Avaliação (★ ${nota},0) enviada para ${reviewOrder.farmName || reviewOrder.vendedorNome}!`,
-            );
+            setFeedbackMsg(`Avaliação enviada para ${reviewOrder.farmName || reviewOrder.vendedorNome}.`);
           }}
         />
       )}

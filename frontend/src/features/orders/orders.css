@@ -626,3 +626,74 @@
   font-size: 1.15rem;
 }
 
+/* ==========================================================================
+   US-042 — Em Transporte, Confirmar Recebimento e Concluído
+   ========================================================================== */
+
+.order-status-badge--transit {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.order-status-badge--completed {
+  background: #166534;
+  color: #ffffff;
+}
+
+.order-card__completed-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  color: #166534;
+}
+
+.order-card__completed-note svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.order-delivery-modal__question {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.order-delivery-modal__textarea {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font-family: inherit;
+  font-size: 0.88rem;
+  resize: vertical;
+}
+
+.order-delivery-modal__textarea:focus {
+  outline: none;
+  border-color: #245e2e;
+  box-shadow: 0 0 0 3px rgba(36, 94, 46, 0.12);
+}
+
+.order-delivery-modal__chat-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.order-delivery-modal__chat-hint a {
+  color: #166534;
+  font-weight: 600;
+}
+
+.order-delivery-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+

@@ -300,7 +300,11 @@ export function obterPedidoPorAnuncioId(anuncioId: string): Order | null {
     );
   if (relacionados.length === 0) return null;
   const ativo = relacionados.find(
-    (o) => o.status === "AGUARDANDO_PAGAMENTO" || o.status === "PAGO",
+    (o) =>
+      o.status === "AGUARDANDO_PAGAMENTO" ||
+      o.status === "PAGO" ||
+      o.status === "EM_TRANSPORTE" ||
+      o.status === "CONCLUIDO",
   );
   return ativo ?? relacionados[0];
 }
@@ -407,4 +411,103 @@ export function processarPagamentoPedido({
 
   return { ok: true, pedido: pedidoPago };
 }
+
+/**
+ * Ação opcional do vendedor em Meus Anúncios (US-042):
+ * Marca pedido PAGO como EM_TRANSPORTE e notifica o comprador.
+ */
+export function marcarPedidoEmTransporte(
+  pedidoId: string,
+  vendedorId: string,
+): { ok: boolean; erro?: string; pedido?: Order } {
+  verificarExpiracaoReservas();
+  const orders = readOrdersRaw();
+  const idx = orders.findIndex((o) => o.id === pedidoId);
+
+  if (idx === -1) {
+    return { ok: false, erro: "Pedido não encontrado." };
+  }
+
+  const atual = orders[idx];
+  if (atual.vendedorId !== vendedorId) {
+    return { ok: false, erro: "Apenas o vendedor do lote pode atualizar o transporte." };
+  }
+  if (atual.status !== "PAGO") {
+    return { ok: false, erro: "Apenas pedidos pagos podem ser marcados como em transporte." };
+  }
+
+  const agoraIso = new Date().toISOString();
+  const atualizado: Order = {
+    ...atual,
+    status: "EM_TRANSPORTE",
+    enviadoEm: agoraIso,
+    atualizadoEm: agoraIso,
+  };
+
+  orders[idx] = atualizado;
+  writeOrdersRaw(orders);
+
+  criarNotificacao({
+    usuarioId: atual.compradorId,
+    tipo: "ORDER_CREATED",
+    titulo: `Lote em transporte (${atual.codigo})`,
+    mensagem: `O vendedor ${atual.farmName} marcou o lote "${atual.loteSnapshot.titulo}" como em transporte. Assim que receber, confirme o recebimento em Meus Pedidos.`,
+    linkDestino: "/pedidos",
+  });
+
+  return { ok: true, pedido: atualizado };
+}
+
+/**
+ * Confirmação de recebimento pelo comprador em /pedidos (US-042):
+ * Aceita pedidos PAGO ou EM_TRANSPORTE, muda para CONCLUIDO e notifica o vendedor.
+ */
+export function confirmarRecebimentoPedido(
+  pedidoId: string,
+  compradorId: string,
+  observacaoEntrega?: string,
+): { ok: boolean; erro?: string; pedido?: Order } {
+  verificarExpiracaoReservas();
+  const orders = readOrdersRaw();
+  const idx = orders.findIndex((o) => o.id === pedidoId);
+
+  if (idx === -1) {
+    return { ok: false, erro: "Pedido não encontrado." };
+  }
+
+  const atual = orders[idx];
+  if (atual.compradorId !== compradorId) {
+    return { ok: false, erro: "Apenas o comprador dono do pedido pode confirmar o recebimento." };
+  }
+  if (atual.status !== "PAGO" && atual.status !== "EM_TRANSPORTE") {
+    return {
+      ok: false,
+      erro: "Apenas pedidos pagos ou em transporte podem ter o recebimento confirmado.",
+    };
+  }
+
+  const agoraIso = new Date().toISOString();
+  const obsLimpa = observacaoEntrega?.trim();
+  const atualizado: Order = {
+    ...atual,
+    status: "CONCLUIDO",
+    recebidoEm: agoraIso,
+    observacaoEntrega: obsLimpa ? obsLimpa : undefined,
+    atualizadoEm: agoraIso,
+  };
+
+  orders[idx] = atualizado;
+  writeOrdersRaw(orders);
+
+  criarNotificacao({
+    usuarioId: atual.vendedorId,
+    tipo: "ORDER_CREATED",
+    titulo: `Recebimento confirmado (${atual.codigo})`,
+    mensagem: `${atual.compradorNome} confirmou o recebimento do lote "${atual.loteSnapshot.titulo}". Pedido concluído!`,
+    linkDestino: "/meus-anuncios",
+  });
+
+  return { ok: true, pedido: atualizado };
+}
+
 

@@ -310,6 +310,41 @@ export function obterChatPorAnuncioEComprador(
   return chats.find((c) => c.anuncioId === anuncioId && c.compradorId === compradorId) || null;
 }
 
+export function garantirChatParaPedido(params: {
+  anuncio: MarketplaceAd;
+  compradorId: string;
+  compradorNome: string;
+}): ChatRoom {
+  const { anuncio, compradorId, compradorNome } = params;
+  const existente = obterChatPorAnuncioEComprador(anuncio.id, compradorId);
+  if (existente) return existente;
+
+  const agora = new Date().toISOString();
+  const chats = obterChatsArmazenados();
+  const novaSala: ChatRoom = {
+    id: `chat_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    anuncioId: anuncio.id,
+    anuncioTitulo: anuncio.titulo,
+    anuncioImagem: anuncio.fotos?.[0] || "",
+    anuncioPrecoTotal: anuncio.precoTotal,
+    anuncioCategoria: anuncio.categoria,
+    anuncioCidade: anuncio.cidade,
+    anuncioUf: anuncio.uf,
+    compradorId,
+    compradorNome,
+    compradorAvatar: obterAvatarUsuario(compradorId),
+    vendedorId: anuncio.vendedorId,
+    vendedorNome: anuncio.vendedorNome || "Produtor Rural",
+    vendedorAvatar: anuncio.vendedorAvatar || obterAvatarUsuario(anuncio.vendedorId),
+    mensagens: [],
+    criadoEm: agora,
+    atualizadoEm: agora,
+  };
+
+  salvarChats([novaSala, ...chats]);
+  return novaSala;
+}
+
 export function obterTotalNaoLidas(usuarioId: string): number {
   if (!usuarioId) return 0;
   const chats = obterChatsArmazenados();

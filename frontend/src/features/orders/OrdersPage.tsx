@@ -8,6 +8,7 @@ import type { Order, OrderStatus } from "./orders.types";
 import {
   ORDERS_STORAGE_KEY,
   cancelarPedidoReserva,
+  confirmarRecebimentoPedido,
   listarPedidosComprador,
 } from "./ordersStorage";
 import "./orders.css";
@@ -16,7 +17,12 @@ interface OrdersPageProps {
   onOpenDialog?: OpenDevelopmentDialog;
 }
 
-type OrderFilterTab = "TODOS" | "AGUARDANDO_PAGAMENTO" | "PAGO" | "ENCERRADOS";
+type OrderFilterTab =
+  | "TODOS"
+  | "AGUARDANDO_PAGAMENTO"
+  | "PAGO"
+  | "CONCLUIDO"
+  | "ENCERRADOS";
 
 function formatBRL(value: number): string {
   return value.toLocaleString("pt-BR", {
@@ -36,6 +42,16 @@ function getStatusMeta(status: OrderStatus): { label: string; className: string 
       return {
         label: "Pago",
         className: "order-status-badge--paid",
+      };
+    case "EM_TRANSPORTE":
+      return {
+        label: "Em Transporte",
+        className: "order-status-badge--transit",
+      };
+    case "CONCLUIDO":
+      return {
+        label: "Concluído",
+        className: "order-status-badge--completed",
       };
     case "EXPIRADO":
       return {
@@ -66,6 +82,8 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [confirmDeliveryOrder, setConfirmDeliveryOrder] = useState<Order | null>(null);
+  const [deliveryObs, setDeliveryObs] = useState("");
 
   if (userId !== prevUserId) {
     setPrevUserId(userId);
@@ -121,7 +139,10 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
     if (activeTab === "AGUARDANDO_PAGAMENTO") {
       return p.status === "AGUARDANDO_PAGAMENTO";
     }
-    if (activeTab === "PAGO") return p.status === "PAGO";
+    if (activeTab === "PAGO") {
+      return p.status === "PAGO" || p.status === "EM_TRANSPORTE";
+    }
+    if (activeTab === "CONCLUIDO") return p.status === "CONCLUIDO";
     return p.status === "EXPIRADO" || p.status === "CANCELADO";
   });
 
@@ -199,7 +220,17 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
               },
               {
                 id: "PAGO",
-                label: `Pagos (${pedidos.filter((p) => p.status === "PAGO").length})`,
+                label: `Pagos / Transporte (${
+                  pedidos.filter(
+                    (p) => p.status === "PAGO" || p.status === "EM_TRANSPORTE",
+                  ).length
+                })`,
+              },
+              {
+                id: "CONCLUIDO",
+                label: `Concluídos (${
+                  pedidos.filter((p) => p.status === "CONCLUIDO").length
+                })`,
               },
               {
                 id: "ENCERRADOS",
@@ -332,6 +363,19 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                           ({minutosRestantes} min restantes)
                         </span>
                       </div>
+                    ) : pedido.status === "CONCLUIDO" && pedido.recebidoEm ? (
+                      <div className="order-card__completed-note">
+                        <Icon name="check" />
+                        <span>
+                          Recebido em{" "}
+                          <strong>
+                            {new Date(pedido.recebidoEm).toLocaleString("pt-BR")}
+                          </strong>
+                          {pedido.observacaoEntrega
+                            ? ` — "${pedido.observacaoEntrega}"`
+                            : ""}
+                        </span>
+                      </div>
                     ) : (
                       <span className="order-card__footer-note">
                         Atualizado em{" "}
@@ -363,13 +407,29 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
                           </Link>
                         </>
                       )}
-                      {pedido.status === "PAGO" && pedido.comprovante && (
+                      {(pedido.status === "PAGO" ||
+                        pedido.status === "EM_TRANSPORTE" ||
+                        pedido.status === "CONCLUIDO") &&
+                        pedido.comprovante && (
+                          <button
+                            type="button"
+                            className="button button--outline button--small"
+                            onClick={() => setReceiptOrder(pedido)}
+                          >
+                            <Icon name="file" /> Ver Comprovante
+                          </button>
+                        )}
+                      {(pedido.status === "PAGO" ||
+                        pedido.status === "EM_TRANSPORTE") && (
                         <button
                           type="button"
                           className="button button--primary button--small"
-                          onClick={() => setReceiptOrder(pedido)}
+                          onClick={() => {
+                            setDeliveryObs("");
+                            setConfirmDeliveryOrder(pedido);
+                          }}
                         >
-                          <Icon name="file" /> Ver Comprovante
+                          <Icon name="check" /> Confirmar Recebimento
                         </button>
                       )}
                     </div>
@@ -448,6 +508,103 @@ export function OrdersPage({ onOpenDialog }: OrdersPageProps) {
             >
               Fechar
             </button>
+          </div>
+        </div>
+      )}
+
+      {confirmDeliveryOrder && (
+        <div
+          className="payment-receipt-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delivery-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmDeliveryOrder(null);
+          }}
+        >
+          <div className="payment-receipt-modal">
+            <div className="payment-receipt-modal__header">
+              <h2 id="confirm-delivery-title">
+                Confirmar Recebimento · {confirmDeliveryOrder.codigo}
+              </h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Fechar confirmação"
+                onClick={() => setConfirmDeliveryOrder(null)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+
+            <p className="order-delivery-modal__question">
+              Você confirma que o lote{" "}
+              <strong>{confirmDeliveryOrder.loteSnapshot.titulo}</strong> foi
+              recebido conforme combinado com{" "}
+              <strong>{confirmDeliveryOrder.farmName}</strong>?
+            </p>
+
+            <div className="payment-field">
+              <label htmlFor="delivery-obs-input">
+                Observação de entrega (opcional)
+              </label>
+              <textarea
+                id="delivery-obs-input"
+                className="order-delivery-modal__textarea"
+                rows={3}
+                maxLength={300}
+                placeholder="Ex.: Pesagem conferida na balança, documentação em ordem."
+                value={deliveryObs}
+                onChange={(e) => setDeliveryObs(e.target.value)}
+              />
+            </div>
+
+            <p className="order-delivery-modal__chat-hint">
+              Houve alguma divergência na entrega?{" "}
+              <Link
+                to={routes.chatAd(confirmDeliveryOrder.anuncioId)}
+                onClick={() => setConfirmDeliveryOrder(null)}
+              >
+                Conversar com o vendedor no chat
+              </Link>{" "}
+              antes de confirmar.
+            </p>
+
+            <div className="order-delivery-modal__actions">
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => setConfirmDeliveryOrder(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => {
+                  const res = confirmarRecebimentoPedido(
+                    confirmDeliveryOrder.id,
+                    userId,
+                    deliveryObs,
+                  );
+                  if (!res.ok) {
+                    setErrorMsg(
+                      res.erro || "Não foi possível confirmar o recebimento.",
+                    );
+                    setConfirmDeliveryOrder(null);
+                    return;
+                  }
+                  setPedidos(listarPedidosComprador(userId));
+                  setFeedbackMsg(
+                    `Recebimento do pedido ${confirmDeliveryOrder.codigo} confirmado! Pedido concluído.`,
+                  );
+                  setConfirmDeliveryOrder(null);
+                  setDeliveryObs("");
+                }}
+              >
+                <Icon name="check" /> Confirmar Recebimento
+              </button>
+            </div>
           </div>
         </div>
       )}

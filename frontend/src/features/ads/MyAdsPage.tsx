@@ -20,7 +20,12 @@ import {
 } from "./ads.types";
 import type { EncerramentoAnuncioPayload, MarketplaceAd } from "./ads.types";
 import { CloseAdModal } from "./CloseAdModal";
-import { obterPedidoPorAnuncioId } from "../orders/ordersStorage";
+import {
+  marcarPedidoEmTransporte,
+  obterPedidoPorAnuncioId,
+} from "../orders/ordersStorage";
+import { garantirChatParaPedido } from "../chat/chatStorage";
+import { apiListarConversas } from "../chat/chatApi";
 import "./ads.css";
 
 interface MyAdsPageProps {
@@ -37,10 +42,17 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
   const [adToPause, setAdToPause] = useState<MarketplaceAd | null>(null);
   const [adToClose, setAdToClose] = useState<MarketplaceAd | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
+  const [, setOrdersTick] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(() => {
     const state = location.state as { toastMessage?: string } | null;
     return state?.toastMessage || null;
   });
+
+  useEffect(() => {
+    const onOrdersUpdated = () => setOrdersTick((t) => t + 1);
+    window.addEventListener("safra:orders-updated", onOrdersUpdated);
+    return () => window.removeEventListener("safra:orders-updated", onOrdersUpdated);
+  }, []);
 
   const govStatus = session ? obterStatusGovernancaProdutor(session.conta.id) : null;
   const isBlockedSeller =
@@ -478,16 +490,27 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                       </div>
                     )}
 
-                    {/* Resumo do Pedido Vinculado (US-040) */}
+                    {/* Resumo do Pedido Vinculado (US-040 / US-042) */}
                     {(() => {
                       const pedido = obterPedidoPorAnuncioId(anuncio.id);
                       if (
                         !pedido ||
                         (pedido.status !== "AGUARDANDO_PAGAMENTO" &&
-                          pedido.status !== "PAGO")
+                          pedido.status !== "PAGO" &&
+                          pedido.status !== "EM_TRANSPORTE" &&
+                          pedido.status !== "CONCLUIDO")
                       ) {
                         return null;
                       }
+                      const statusLabel =
+                        pedido.status === "CONCLUIDO"
+                          ? "Concluído (Recebido)"
+                          : pedido.status === "EM_TRANSPORTE"
+                          ? "Em Transporte"
+                          : pedido.status === "PAGO"
+                          ? "Pago"
+                          : "Aguardando Pagamento (30 min)";
+
                       return (
                         <div
                           className="my-ad-card__order-box"
@@ -497,14 +520,14 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                             <strong>Pedido {pedido.codigo}</strong>
                             <span
                               className={`my-ad-card__order-status ${
-                                pedido.status === "PAGO"
+                                pedido.status === "PAGO" ||
+                                pedido.status === "EM_TRANSPORTE" ||
+                                pedido.status === "CONCLUIDO"
                                   ? "my-ad-card__order-status--paid"
                                   : ""
                               }`}
                             >
-                              {pedido.status === "PAGO"
-                                ? "Pago"
-                                : "Aguardando Pagamento (30 min)"}
+                              {statusLabel}
                             </span>
                           </div>
                           <p className="my-ad-card__order-meta">
@@ -521,12 +544,60 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                               })}
                             </strong>
                           </p>
-                          <Link
-                            to={routes.chatAd(anuncio.id)}
-                            className="my-ad-card__order-chat-link"
-                          >
-                            <Icon name="chat" /> Abrir chat com o comprador
-                          </Link>
+                          <div className="my-ad-card__order-actions">
+                            <button
+                              type="button"
+                              className="my-ad-card__order-chat-link"
+                              onClick={async () => {
+                                const token = session?.token;
+                                if (token && !token.startsWith("admin-")) {
+                                  try {
+                                    const resp = await apiListarConversas(token, 1, 50);
+                                    const existente = resp.itens.find(
+                                      (c) =>
+                                        c.anuncio.id === anuncio.id &&
+                                        (c.comprador.id === pedido.compradorId ||
+                                          c.comprador.nome.trim().toLowerCase() ===
+                                            pedido.compradorNome.trim().toLowerCase())
+                                    );
+                                    if (existente) {
+                                      navigate(`/negociacoes/${existente.id}`);
+                                      return;
+                                    }
+                                  } catch {
+                                    /* fallback para busca/criação local abaixo */
+                                  }
+                                }
+                                const chat = garantirChatParaPedido({
+                                  anuncio,
+                                  compradorId: pedido.compradorId,
+                                  compradorNome: pedido.compradorNome,
+                                });
+                                navigate(`/negociacoes/${chat.id}`);
+                              }}
+                            >
+                              <Icon name="chat" /> Abrir chat com o comprador
+                            </button>
+                            {pedido.status === "PAGO" && session?.conta?.id && (
+                              <button
+                                type="button"
+                                className="button button--outline button--small"
+                                onClick={() => {
+                                  const res = marcarPedidoEmTransporte(
+                                    pedido.id,
+                                    session.conta.id,
+                                  );
+                                  if (res.ok) {
+                                    setToastMessage(
+                                      `Pedido ${pedido.codigo} marcado como Em Transporte! O comprador foi notificado.`,
+                                    );
+                                  }
+                                }}
+                              >
+                                Marcar como Em Transporte
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })()}

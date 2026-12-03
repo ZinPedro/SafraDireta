@@ -3,6 +3,8 @@ import type { CartItemFreight } from "../cart/cart.types";
 export type OrderStatus =
   | "AGUARDANDO_PAGAMENTO"
   | "PAGO"
+  | "EM_TRANSPORTE"
+  | "CONCLUIDO"
   | "EXPIRADO"
   | "CANCELADO";
 
@@ -38,6 +40,9 @@ export interface Order {
   valorTotal: number;
   status: OrderStatus;
   comprovante?: OrderPaymentReceipt;
+  enviadoEm?: string;
+  recebidoEm?: string;
+  observacaoEntrega?: string;
   criadoEm: string;
   expiraEm: string;
   atualizadoEm: string;

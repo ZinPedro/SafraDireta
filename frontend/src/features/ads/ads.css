@@ -8087,10 +8087,15 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
   font-size: 0.8rem;
   font-weight: 600;
   color: #166534;
   text-decoration: none;
+  cursor: pointer;
   width: fit-content;
 }
 
@@ -8101,6 +8106,15 @@
 .my-ad-card__order-chat-link svg {
   width: 14px;
   height: 14px;
+}
+
+.my-ad-card__order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
 }
 
 

@@ -995,7 +995,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                   const naoLidas =
                     UUID_REGEX.test(chat.id) && chat.naoLidas !== undefined
                       ? chat.naoLidas
-                      : chat.mensagens.filter((m) => m.remetenteId !== userId && !m.lida).length;
+                      : (chat.mensagens ?? []).filter((m) => m.remetenteId !== userId && !m.lida).length;
 
                   return (
                     <li key={chat.id}>
@@ -1107,7 +1107,7 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                     </div>
                     <div className="chat-context-card__meta">
                       <span className="chat-context-card__price">
-                        {loteContexto.precoTotal.toLocaleString("pt-BR", {
+                        {Number(loteContexto.precoTotal ?? 0).toLocaleString("pt-BR", {
                           style: "currency",
                           currency: "BRL",
                         })}

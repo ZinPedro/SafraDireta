@@ -21,6 +21,7 @@ TIPOS = frozenset({
     "AD_MODERATED",
     "REPORT_RESOLVED",
     "ORDER_CREATED",
+    "REVIEW_RECEIVED",
 })
 
 MAX_TITULO = 120

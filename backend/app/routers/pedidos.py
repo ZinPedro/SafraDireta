@@ -9,7 +9,7 @@ from pydantic.alias_generators import to_camel
 
 from app.database import get_connection
 from app.deps import conta_autenticada
-from app.services import pagamento_service, pedido_service
+from app.services import avaliacao_service, pagamento_service, pedido_service
 
 router = APIRouter(prefix="/api/pedidos", tags=["Pedidos"])
 
@@ -31,6 +31,11 @@ class Pagamento(_Entrada):
 
 class Recebimento(_Entrada):
     observacao_entrega: str | None = Field(None, max_length=500)
+
+
+class Avaliacao(_Entrada):
+    nota: int = Field(ge=1, le=5, strict=True)
+    comentario: str | None = Field(None, max_length=500)
 
 
 @router.post("", status_code=201, summary="Finalizar o carrinho (US040)",
@@ -76,3 +81,15 @@ def receber(pedido_id: UUID, dados: Recebimento | None = None, atual: dict = Dep
             conn: Connection = Depends(get_connection)):
     return pedido_service.confirmar_recebimento(conn, atual, pedido_id,
                                                 dados.observacao_entrega if dados else None)
+
+
+@router.post("/{pedido_id}/avaliacoes", status_code=201, summary="Avaliar a outra parte (US034)")
+def avaliar(pedido_id: UUID, dados: Avaliacao, atual: dict = Depends(conta_autenticada),
+            conn: Connection = Depends(get_connection)):
+    return avaliacao_service.avaliar(conn, atual, pedido_id, dados.nota, dados.comentario)
+
+
+@router.get("/{pedido_id}/avaliacoes/minha", summary="Minha avaliação deste pedido ou null (US034)")
+def minha_avaliacao(pedido_id: UUID, atual: dict = Depends(conta_autenticada),
+                    conn: Connection = Depends(get_connection)):
+    return avaliacao_service.minha(conn, atual, pedido_id)

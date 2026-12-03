@@ -487,6 +487,50 @@ Exige a migration `14_sprint5.sql`. Erros no formato padrão `{erro: {codigo, me
 5. Decisão por anúncio (todas as denúncias abertas), como o painel do front. A modelagem fala em uma linha por decisão.
 6. O e-mail de recuperação sai por SMTP e depende do `.env` de quem roda o back. O link usa `FRONTEND_URL`, que em desenvolvimento é `localhost` e só abre na máquina de quem roda o sistema.
 
+## Sprint 6: compra e reputacao
+
+Antes de subir: aplicar `sql/15_sprint6.sql` e `sql/16_sprint6_cancelamento.sql`, uma vez cada, como dono do banco. Todas as rotas exigem login.
+
+**Carrinho (US039)**
+
+* `GET /api/carrinho`: `{itens: [{anuncioId, adicionadoEm, disponivel, snapshot, frete}], total}`.
+* `POST /api/carrinho/{anuncioId}`: 201 novo, 200 repetido, 403 proprio anuncio, 409 indisponivel.
+* `DELETE /api/carrinho/{anuncioId}`.
+* Frete: continua em `POST /api/anuncios/{id}/frete`. Sem simulacao vale FOB.
+* O preco mostrado e sempre o atual (o banco nao guarda preco no carrinho).
+
+**Pedidos (US040)**
+
+* `POST /api/pedidos`, corpo opcional `{precosEsperados: {anuncioId: preco}}`. Um pedido por lote, 30 min, maximo 2 aguardando pagamento, tudo ou nada (409).
+* `GET /api/pedidos?papel=comprador|vendedor` e `GET /api/pedidos/{id}`: formato `Order` do front.
+* `POST /api/pedidos/{id}/cancelar`.
+* Durante a reserva o vendedor nao edita, pausa, reativa nem encerra o lote (409).
+* `fotoCapa` so abre enquanto o anuncio esta ATIVO.
+
+**Pagamento (US043), gateway simulado**
+
+* `POST /api/pedidos/{id}/pagamento` `{bandeira, ultimosQuatro, parcelas, idTentativa?}`.
+* Nunca enviar numero completo, validade ou CVV (422). Final `0000` simula recusa (402).
+* Sucesso: pedido PAGO, anuncio VENDIDO. So o comprador que pagou segue no chat.
+
+**Entrega (US042)**
+
+* `POST /api/pedidos/{id}/envio` (vendedor, PAGO para EM_TRANSPORTE).
+* `POST /api/pedidos/{id}/recebimento` `{observacaoEntrega?}` (comprador, vira CONCLUIDO).
+* Divergencia: o card US042 pede confirmacao do vendedor antes do pagamento; o time seguiu banco e front.
+
+**Avaliacao (US034)**
+
+* `POST /api/pedidos/{id}/avaliacoes` `{nota: 1 a 5, comentario?: ate 500}`, uma por parte, so CONCLUIDO.
+* `GET /api/pedidos/{id}/avaliacoes/minha`.
+* `GET /api/perfis/{contaId}` agora traz `reputacao` e `avaliacoes`.
+
+**Para o front (Pedro)**
+
+1. Carrinho, pedidos, pagamento e avaliacoes ainda usam localStorage.
+2. Notificacoes novas: `ORDER_CREATED` e `REVIEW_RECEIVED`.
+3. Moderacao que pausa um lote ja reservado nao cancela a reserva; ao expirar, o lote volta a ATIVO. Pendente de decisao.
+
 ## 7. Resumo por historia
 
 * US001 (executar de ponta a ponta): `/health`, `/health/db`, CORS, formato de erro, rodar front e back juntos.

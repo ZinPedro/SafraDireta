@@ -1489,10 +1489,18 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                         disabled={
                           isProcessingFile ||
                           isSending ||
-                          pendingAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE
+                          pendingAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE ||
+                          activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "CANCELADO" ||
+                          (activeChat?.anuncioEstadoComercial === "VENDIDO" &&
+                            activeChat?.status !== "ATIVO")
                         }
                         title={
-                          pendingAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE
+                          activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO"
+                            ? "Negociação encerrada — envio de anexos bloqueado"
+                            : pendingAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE
                             ? `Limite de ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} anexos por mensagem atingido`
                             : `Anexar até ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} arquivos (JPEG, PNG, WEBP ou PDF até 10 MB)`
                         }
@@ -1504,11 +1512,21 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                         ref={textareaRef}
                         className="chat-textarea"
                         placeholder={
-                          isProcessingFile
+                          activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO"
+                            ? "Lote vendido para outro comprador — chat somente leitura."
+                            : isProcessingFile
                             ? "Processando arquivos..."
                             : "Digite sua mensagem sobre este lote... (Pressione Enter para enviar)"
                         }
                         value={novoTexto}
+                        disabled={
+                          activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "CANCELADO" ||
+                          (activeChat?.anuncioEstadoComercial === "VENDIDO" &&
+                            activeChat?.status !== "ATIVO")
+                        }
                         onChange={(e) => setNovoTexto(e.target.value)}
                         onKeyDown={handleKeyDown}
                         rows={2}
@@ -1527,10 +1545,16 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                           Simular Resposta
                         </button>
                       )}
-                      {(activeChat?.anuncioEstadoComercial === "VENDIDO" ||
-                        activeChat?.anuncioEstadoComercial === "CANCELADO") && (
+                      {(activeChat?.status === "ENCERRADO" ||
+                        activeChat?.anuncioEstadoComercial === "ENCERRADO" ||
+                        activeChat?.anuncioEstadoComercial === "CANCELADO" ||
+                        (activeChat?.anuncioEstadoComercial === "VENDIDO" &&
+                          activeChat?.status !== "ATIVO")) && (
                         <span style={{ fontSize: "0.8125rem", color: "#b45309", fontWeight: 500 }}>
-                          Anúncio encerrado ({activeChat.anuncioEstadoComercial}) — envio bloqueado.
+                          {activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO"
+                            ? "Lote vendido — conversa em modo somente-leitura."
+                            : `Anúncio encerrado (${activeChat?.anuncioEstadoComercial}) — envio bloqueado.`}
                         </span>
                       )}
                       <button
@@ -1540,8 +1564,11 @@ export function NegotiationsPage({ onOpenDialog }: NegotiationsPageProps) {
                           (!novoTexto.trim() && pendingAttachments.length === 0) ||
                           isSending ||
                           isProcessingFile ||
-                          activeChat?.anuncioEstadoComercial === "VENDIDO" ||
-                          activeChat?.anuncioEstadoComercial === "CANCELADO"
+                          activeChat?.status === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "ENCERRADO" ||
+                          activeChat?.anuncioEstadoComercial === "CANCELADO" ||
+                          (activeChat?.anuncioEstadoComercial === "VENDIDO" &&
+                            activeChat?.status !== "ATIVO")
                         }
                         aria-label="Enviar mensagem"
                       >

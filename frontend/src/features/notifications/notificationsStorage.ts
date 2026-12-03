@@ -156,6 +156,8 @@ export function getNotificationIcon(tipo: AppNotification["tipo"]) {
       return "alert" as const;
     case "REPORT_RESOLVED":
       return "check" as const;
+    case "ORDER_CREATED":
+      return "box" as const;
     default:
       return "bell" as const;
   }
@@ -169,6 +171,7 @@ export function getNotificationToneClass(tipo: AppNotification["tipo"]): string 
       return "notif-item__icon--chat";
     case "DOCUMENT_REQUEST":
     case "DOCUMENT_APPROVED":
+    case "ORDER_CREATED":
       return "notif-item__icon--doc";
     case "DOCUMENT_REJECTED":
     case "AD_MODERATED":

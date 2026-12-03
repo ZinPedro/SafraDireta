@@ -145,6 +145,9 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
             <Icon name="chat" /> Minhas negociações
             {chatCount > 0 && <span className="user-menu__badge">{chatCount}</span>}
           </Link>
+          <Link role="menuitem" to={routes.orders} onClick={() => close()}>
+            <Icon name="box" /> Meus pedidos
+          </Link>
           {isSeller && (
             <>
               <Link role="menuitem" to={routes.myAds} onClick={() => close()}><Icon name="box" /> Meus anúncios</Link>

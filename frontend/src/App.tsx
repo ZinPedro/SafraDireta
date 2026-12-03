@@ -24,6 +24,8 @@ import { ProducersPage } from "./features/ads/ProducersPage";
 import { NegotiationsPage } from "./features/chat/NegotiationsPage";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { CartPage } from "./features/cart/CartPage";
+import { OrdersPage } from "./features/orders/OrdersPage";
+import { PaymentPage } from "./features/orders/PaymentPage";
 import { AdminBar } from "./features/admin/AdminBar";
 import { AdminDashboardPage } from "./features/admin/AdminDashboardPage";
 import { ADMIN_SECRET_SLUG, routes } from "./data/site";
@@ -125,6 +127,8 @@ function Site() {
           <Route path="/negociacoes/anuncio/:anuncioId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path={routes.notifications} element={<NotificationsPage onOpenDialog={openFeature} />} />
           <Route path={routes.cart} element={<CartPage onOpenDialog={openFeature} />} />
+          <Route path={routes.orders} element={<OrdersPage onOpenDialog={openFeature} />} />
+          <Route path="/pedidos/:pedidoId/pagar" element={<PaymentPage onOpenDialog={openFeature} />} />
           <Route path={routes.passwordRecovery} element={<ResetPasswordPage onOpenDialog={openFeature} />} />
           <Route
             path={routes.guide}

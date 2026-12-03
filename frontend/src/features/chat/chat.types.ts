@@ -34,6 +34,7 @@ export interface ChatRoom {
   anuncioUf: string;
   anuncioCategoria: "ANIMAL" | "GRAOS";
   anuncioEstadoComercial?: string;
+  status?: "ATIVO" | "ENCERRADO";
   vendedorId: string;
   vendedorNome: string;
   vendedorFarmName?: string;

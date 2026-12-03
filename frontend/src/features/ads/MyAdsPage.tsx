@@ -20,6 +20,7 @@ import {
 } from "./ads.types";
 import type { EncerramentoAnuncioPayload, MarketplaceAd } from "./ads.types";
 import { CloseAdModal } from "./CloseAdModal";
+import { obterPedidoPorAnuncioId } from "../orders/ordersStorage";
 import "./ads.css";
 
 interface MyAdsPageProps {
@@ -476,6 +477,59 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                         {anuncio.motivoModeracao || "Anúncio retido por violação das diretrizes."}
                       </div>
                     )}
+
+                    {/* Resumo do Pedido Vinculado (US-040) */}
+                    {(() => {
+                      const pedido = obterPedidoPorAnuncioId(anuncio.id);
+                      if (
+                        !pedido ||
+                        (pedido.status !== "AGUARDANDO_PAGAMENTO" &&
+                          pedido.status !== "PAGO")
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <div
+                          className="my-ad-card__order-box"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="my-ad-card__order-header">
+                            <strong>Pedido {pedido.codigo}</strong>
+                            <span
+                              className={`my-ad-card__order-status ${
+                                pedido.status === "PAGO"
+                                  ? "my-ad-card__order-status--paid"
+                                  : ""
+                              }`}
+                            >
+                              {pedido.status === "PAGO"
+                                ? "Pago"
+                                : "Aguardando Pagamento (30 min)"}
+                            </span>
+                          </div>
+                          <p className="my-ad-card__order-meta">
+                            Comprador: <strong>{pedido.compradorNome}</strong> ·
+                            Frete:{" "}
+                            {pedido.frete.modalidade === "SAFRALOG"
+                              ? `SafraLog (${pedido.frete.destinoCidade}/${pedido.frete.destinoUf})`
+                              : "FOB (Retirada)"}{" "}
+                            · Total:{" "}
+                            <strong>
+                              {pedido.valorTotal.toLocaleString("pt-BR", {
+                                style: "currency",
+                                currency: "BRL",
+                              })}
+                            </strong>
+                          </p>
+                          <Link
+                            to={routes.chatAd(anuncio.id)}
+                            className="my-ad-card__order-chat-link"
+                          >
+                            <Icon name="chat" /> Abrir chat com o comprador
+                          </Link>
+                        </div>
+                      );
+                    })()}
 
                     {anuncio.categoria === "GRAOS" ? (
                       <div className="my-ad-card__metrics">

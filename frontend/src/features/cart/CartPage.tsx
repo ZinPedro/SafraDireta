@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../../components/Icon";
 import { useAuth } from "../../context/authContext";
 import { routes } from "../../data/site";
@@ -7,6 +7,7 @@ import type { OpenDevelopmentDialog } from "../../data/site";
 import type { MarketplaceAd } from "../ads/ads.types";
 import { obterAnuncioPorId } from "../ads/adsStorage";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "../ads/locationAgro";
+import { finalizarCompraCarrinho } from "../orders/ordersStorage";
 import type { CartItem } from "./cart.types";
 import {
   CART_STORAGE_KEY,
@@ -30,6 +31,7 @@ function formatBRL(value: number): string {
 
 export function CartPage({ onOpenDialog }: CartPageProps) {
   const { session } = useAuth();
+  const navigate = useNavigate();
   const userId = session?.conta?.id || "";
 
   const [prevUserId, setPrevUserId] = useState(userId);
@@ -40,6 +42,8 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
   const [bulkUf, setBulkUf] = useState("");
   const [bulkCidade, setBulkCidade] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   if (userId !== prevUserId) {
     setPrevUserId(userId);
@@ -557,18 +561,74 @@ export function CartPage({ onOpenDialog }: CartPageProps) {
                 </p>
               )}
 
-              <button
-                type="button"
-                className="button button--primary button--large button--full"
-                disabled={hasUnavailableItems || hasPendingSafraLogDestination}
-                onClick={() =>
-                  setFeedbackMsg(
-                    "Resumo validado! O checkout integrado será conectado na próxima etapa (US-040).",
-                  )
-                }
-              >
-                Finalizar Compra
-              </button>
+              {checkoutError && (
+                <p className="cart-summary__warning" role="alert">
+                  {checkoutError}
+                </p>
+              )}
+
+              {!isConfirmOpen ? (
+                <button
+                  type="button"
+                  className="button button--primary button--large button--full"
+                  disabled={hasUnavailableItems || hasPendingSafraLogDestination}
+                  onClick={() => {
+                    setCheckoutError(null);
+                    setIsConfirmOpen(true);
+                  }}
+                >
+                  Finalizar Compra
+                </button>
+              ) : (
+                <div className="cart-confirm-box" role="region" aria-label="Confirmação da reserva">
+                  <p className="cart-confirm-box__title">
+                    Confirmar geração de {itens.length}{" "}
+                    {itens.length === 1 ? "pedido" : "pedidos"}?
+                  </p>
+                  <p className="cart-confirm-box__desc">
+                    Os lotes serão reservados e pausados por{" "}
+                    <strong>30 minutos</strong> aguardando pagamento.
+                  </p>
+                  <div className="cart-confirm-box__actions">
+                    <button
+                      type="button"
+                      className="button button--primary button--full"
+                      onClick={() => {
+                        const res = finalizarCompraCarrinho({
+                          compradorId: userId,
+                          compradorNome: session.conta.nome,
+                          itens,
+                          resolverAnuncio: (id) => liveAds[id] ?? null,
+                        });
+                        if (!res.ok) {
+                          setCheckoutError(
+                            res.erro || "Não foi possível gerar os pedidos.",
+                          );
+                          setIsConfirmOpen(false);
+                          return;
+                        }
+                        const qtd = res.pedidos?.length ?? itens.length;
+                        navigate(routes.orders, {
+                          state: {
+                            toastMessage: `${qtd} ${
+                              qtd === 1 ? "pedido gerado" : "pedidos gerados"
+                            } com sucesso! Reserva garantida por 30 minutos.`,
+                          },
+                        });
+                      }}
+                    >
+                      Confirmar e Gerar Pedidos
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline button--full"
+                      onClick={() => setIsConfirmOpen(false)}
+                    >
+                      Voltar
+                    </button>
+                  </div>
+                </div>
+              )}
             </aside>
           </div>
         )}

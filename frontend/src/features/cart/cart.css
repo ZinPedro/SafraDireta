@@ -434,3 +434,33 @@
   font-size: 0.82rem;
   line-height: 1.4;
 }
+
+.cart-confirm-box {
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: #f2f8f1;
+  border: 1px solid #86efac;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.cart-confirm-box__title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #14532d;
+}
+
+.cart-confirm-box__desc {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #166534;
+  line-height: 1.45;
+}
+
+.cart-confirm-box__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}

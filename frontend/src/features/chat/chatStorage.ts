@@ -578,3 +578,43 @@ export function simularRespostaVendedor(chatId: string, textoResposta?: string):
   const avatar = chat.vendedorAvatar || obterAvatarUsuario(chat.vendedorId);
   return enviarMensagem(chat.id, chat.vendedorId, chat.vendedorNome, texto, avatar);
 }
+
+/**
+ * Encerra (somente leitura) todos os chats de terceiros vinculados a um anúncio vendido,
+ * mantendo o chat do comprador vencedor aberto para alinhamento logístico (US-043).
+ */
+export function encerrarChatsDeTerceiros(
+  anuncioId: string,
+  compradorVencedorId: string,
+): number {
+  const chats = obterChatsArmazenados();
+  if (chats.length === 0) return 0;
+
+  let encerrados = 0;
+  let mudou = false;
+
+  const atualizados = chats.map((room) => {
+    if (room.anuncioId !== anuncioId) return room;
+    if (room.compradorId === compradorVencedorId) {
+      if (room.status !== "ATIVO") {
+        mudou = true;
+        return { ...room, status: "ATIVO" as const };
+      }
+      return room;
+    }
+
+    mudou = true;
+    encerrados += 1;
+    return {
+      ...room,
+      status: "ENCERRADO" as const,
+      anuncioEstadoComercial: "ENCERRADO",
+    };
+  });
+
+  if (mudou) {
+    salvarChats(atualizados);
+  }
+  return encerrados;
+}
+

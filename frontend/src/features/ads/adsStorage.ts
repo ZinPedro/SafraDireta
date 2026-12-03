@@ -211,10 +211,61 @@ export function carregarDoStorage(): MarketplaceAd[] {
       return item;
     });
 
-    if (precisaLimpeza) {
-      salvarNoStorage(limpos);
+    // Expiração automática de reservas de pedido (TTL 30 min — US-040)
+    let adsFinal = limpos;
+    try {
+      const ordersRaw = localStorage.getItem("safradireta_orders_v1");
+      if (ordersRaw) {
+        const orders = JSON.parse(ordersRaw);
+        if (Array.isArray(orders) && orders.length > 0) {
+          const agora = Date.now();
+          const expiredAdIds = new Set<string>();
+          let mudouPedidos = false;
+          const ordersAtualizados = orders.map((o) => {
+            if (
+              o &&
+              o.status === "AGUARDANDO_PAGAMENTO" &&
+              o.expiraEm &&
+              agora > new Date(o.expiraEm).getTime()
+            ) {
+              mudouPedidos = true;
+              if (o.anuncioId) expiredAdIds.add(o.anuncioId);
+              return {
+                ...o,
+                status: "EXPIRADO",
+                atualizadoEm: new Date(agora).toISOString(),
+              };
+            }
+            return o;
+          });
+
+          if (mudouPedidos) {
+            localStorage.setItem(
+              "safradireta_orders_v1",
+              JSON.stringify(ordersAtualizados),
+            );
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("safra:orders-updated"));
+            }
+            if (expiredAdIds.size > 0) {
+              adsFinal = limpos.map((a) =>
+                expiredAdIds.has(a.id) && a.status === "PAUSADO"
+                  ? { ...a, status: "ATIVO" as const }
+                  : a,
+              );
+              precisaLimpeza = true;
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore order expiration check errors */
     }
-    return limpos;
+
+    if (precisaLimpeza) {
+      salvarNoStorage(adsFinal);
+    }
+    return adsFinal;
   } catch {
     return [];
   }
@@ -1896,5 +1947,47 @@ export {
   contarSolicitacoesPendentesAnuncio,
   revogarAcessoDocumentos,
 } from "./adsDocumentStorage";
+
+/**
+ * Atualiza o status de um anúncio localmente durante reserva/cancelamento/expiração de pedido (US-040).
+ */
+export function atualizarStatusReservaAnuncioLocal(
+  anuncioId: string,
+  novoStatus: "ATIVO" | "PAUSADO",
+): boolean {
+  const anuncios = carregarDoStorage();
+  const idx = anuncios.findIndex((a) => a.id === anuncioId);
+  if (idx === -1) return false;
+  const atual = anuncios[idx];
+  if (
+    atual.status === "VENDIDO" ||
+    atual.status === "CANCELADO" ||
+    atual.status === "BLOQUEADO_MODERACAO" ||
+    atual.status === "PAUSADO_MODERACAO"
+  ) {
+    return false;
+  }
+  anuncios[idx] = { ...atual, status: novoStatus };
+  return salvarNoStorage(anuncios);
+}
+
+/**
+ * Encerra definitivamente o anúncio como VENDIDO após confirmação do pagamento (US-043).
+ */
+export function marcarAnuncioComoVendidoLocal(anuncioId: string): boolean {
+  const anuncios = carregarDoStorage();
+  const idx = anuncios.findIndex((a) => a.id === anuncioId);
+  if (idx === -1) return false;
+  const atual = anuncios[idx];
+  anuncios[idx] = {
+    ...atual,
+    status: "VENDIDO",
+    encerradoEm: new Date().toISOString(),
+    motivoEncerramento: "Venda concluída via SafraDireta",
+  };
+  return salvarNoStorage(anuncios);
+}
+
+
 
 

@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter, ValidationError
 
 from app.errors import conflito, invalido, nao_encontrado
-from app.services import notificacao_service
+from app.services import notificacao_service, reserva_service
 from app.schemas.anuncio import AnuncioAnimal, AnuncioEntrada, AnuncioGraos, EncerramentoAnuncio
 from app.services.anuncio_regras import PENEIRAS, RACAS, SACA_KG, SUBTIPOS, conferir
 
@@ -248,6 +248,7 @@ def editar_anuncio(conn: Connection, anuncio: dict, corpo: dict) -> dict:
     'anuncio' ja foi validado como sendo do vendedor logado.
     """
     with conn.transaction():
+        reserva_service.expirar(conn)
         bloqueio = conn.execute(
             "SELECT estado_comercial FROM safradireta.anuncio WHERE id = %s FOR UPDATE",
             (anuncio["id"],),
@@ -256,6 +257,7 @@ def editar_anuncio(conn: Connection, anuncio: dict, corpo: dict) -> dict:
             raise nao_encontrado("Anúncio não encontrado.")
         if bloqueio["estado_comercial"] in ("VENDIDO", "CANCELADO"):
             raise conflito("Anúncio encerrado não pode ser editado.")
+        reserva_service.exigir_sem_reserva(conn, anuncio["id"])
 
         if not corpo:
             raise invalido("Envie ao menos um campo para alterar.", {"corpo": "Envie ao menos um campo."})
@@ -310,6 +312,8 @@ def alterar_estado_anuncio(
     """Altera o estado do anúncio e registra a auditoria."""
 
     with conn.transaction():
+        reserva_service.expirar(conn)
+        reserva_service.exigir_sem_reserva(conn, anuncio["id"])
         resultado = conn.execute(
             """
             UPDATE safradireta.anuncio
@@ -322,6 +326,8 @@ def alterar_estado_anuncio(
             (novo_estado, anuncio["id"], estado_atual),
         )
 
+        # De novo apos travar a linha: um checkout pode ter terminado enquanto esperavamos.
+        reserva_service.exigir_sem_reserva(conn, anuncio["id"])
         if resultado.rowcount != 1:
             raise conflito(
                 f"Não é possível alterar este anúncio para {novo_estado}."
@@ -387,12 +393,14 @@ def encerrar_anuncio(
     conn: Connection, anuncio: dict, atual: dict, dados: EncerramentoAnuncio,
 ) -> dict:
     with conn.transaction():
+        reserva_service.expirar(conn)
         linha = conn.execute(
             "SELECT estado_comercial FROM safradireta.anuncio WHERE id = %s FOR UPDATE",
             (anuncio["id"],),
         ).fetchone()
         if linha is None:
             raise nao_encontrado("Anúncio não encontrado.")
+        reserva_service.exigir_sem_reserva(conn, anuncio["id"])
         estado_anterior = linha["estado_comercial"]
         if estado_anterior not in ("ATIVO", "PAUSADO"):
             raise conflito("Só anúncios ativos ou pausados podem ser encerrados.")

@@ -1,0 +1,46 @@
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from psycopg import Connection
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from app.database import get_connection
+from app.deps import conta_autenticada
+from app.services import pedido_service
+
+router = APIRouter(prefix="/api/pedidos", tags=["Pedidos"])
+
+
+class _Entrada(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+
+class Checkout(_Entrada):
+    precos_esperados: dict[UUID, Decimal] | None = None
+
+
+@router.post("", status_code=201, summary="Finalizar o carrinho (US040)",
+             description="Um pedido por lote, reserva de 30 min, máximo 2 aguardando pagamento. Tudo ou nada. "
+                         "`precosEsperados` (anuncioId: preço visto) é opcional e dá 409 se o preço mudou.")
+def finalizar(dados: Checkout | None = None, atual: dict = Depends(conta_autenticada),
+              conn: Connection = Depends(get_connection)):
+    return pedido_service.finalizar(conn, atual, dados.precos_esperados if dados else None)
+
+
+@router.get("", summary="Meus pedidos como comprador ou vendedor (US040)")
+def listar(papel: Literal["comprador", "vendedor"] = "comprador", atual: dict = Depends(conta_autenticada),
+           conn: Connection = Depends(get_connection)):
+    return pedido_service.listar(conn, atual, papel)
+
+
+@router.get("/{pedido_id}", summary="Detalhe do pedido (US040)")
+def obter(pedido_id: UUID, atual: dict = Depends(conta_autenticada), conn: Connection = Depends(get_connection)):
+    return pedido_service.obter(conn, atual, pedido_id)
+
+
+@router.post("/{pedido_id}/cancelar", summary="Cancelar a reserva (US040)")
+def cancelar(pedido_id: UUID, atual: dict = Depends(conta_autenticada), conn: Connection = Depends(get_connection)):
+    return pedido_service.cancelar(conn, atual, pedido_id)

@@ -10,7 +10,8 @@ from app.database import create_pool, get_pool
 from app.errors import registrar_handlers
 
 from app.routers import admin, admin_denuncias, anuncios, auth, catalogo, categorias, conversas, denuncias, documentos, favoritos, frete, notificacoes, perfis, termos, vendedores
-from app.routers import carrinho
+from app.deps import liberar_reservas_vencidas
+from app.routers import carrinho, pedidos
 
 
 @asynccontextmanager
@@ -41,24 +42,26 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 registrar_handlers(app)
+_RESERVAS = [Depends(liberar_reservas_vencidas)]
 app.include_router(admin.router)
 app.include_router(admin_denuncias.router)
 app.include_router(auth.router)
 app.include_router(termos.router)
 app.include_router(vendedores.router)
 app.include_router(categorias.router)
-app.include_router(anuncios.router)
-app.include_router(anuncios.ciclo_router)
+app.include_router(anuncios.router, dependencies=_RESERVAS)
+app.include_router(anuncios.ciclo_router, dependencies=_RESERVAS)
 app.include_router(documentos.router)
 app.include_router(favoritos.router)
-app.include_router(catalogo.router)
+app.include_router(catalogo.router, dependencies=_RESERVAS)
 app.include_router(conversas.router)
 app.include_router(notificacoes.router)
 app.include_router(perfis.router)
-app.include_router(frete.router)
+app.include_router(frete.router, dependencies=_RESERVAS)
 app.include_router(denuncias.router)
 app.include_router(auth.perfil_router)
-app.include_router(carrinho.router)
+app.include_router(carrinho.router, dependencies=_RESERVAS)
+app.include_router(pedidos.router, dependencies=_RESERVAS)
 
 
 @app.get("/health", tags=["Saude"])

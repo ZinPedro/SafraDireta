@@ -20,6 +20,7 @@ TIPOS = frozenset({
     "VERIFIED_BADGE_GRANTED",
     "AD_MODERATED",
     "REPORT_RESOLVED",
+    "ORDER_CREATED",
 })
 
 MAX_TITULO = 120

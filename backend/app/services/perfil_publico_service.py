@@ -7,6 +7,7 @@ recuperacao ou dados de verificacao.
 from psycopg import Connection
 
 from app.errors import nao_encontrado
+from app.services import avaliacao_service
 from app.services.conversa_service import _AVATAR, _NOME
 
 # Uma conta suspensa ou banida continua com perfil basico, mas sem a vitrine de vendedor.
@@ -51,6 +52,7 @@ def obter(conn: Connection, conta_id, visitante: dict | None) -> dict:
             # Contato comercial so para quem esta logado: evita coleta em massa por visitantes anonimos.
             "telefoneComercial": linha["telefone_comercial"] if visitante else None,
         }
+    resumo, avaliacoes = avaliacao_service.reputacao(conn, conta_id)
     return {
         "id": str(linha["id"]),
         "tipo": linha["tipo"],
@@ -58,7 +60,6 @@ def obter(conn: Connection, conta_id, visitante: dict | None) -> dict:
         "avatarUrl": linha["avatar"],
         "membroDesde": linha["criado_em"],
         "vendedor": vendedor,
-        # Ainda nao existe tabela de avaliacoes: o contrato ja reserva os campos.
-        "reputacao": {"media": None, "totalAvaliacoes": 0},
-        "avaliacoes": [],
+        "reputacao": resumo,
+        "avaliacoes": avaliacoes,
     }

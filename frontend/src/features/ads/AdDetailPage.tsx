@@ -57,6 +57,9 @@ import {
   alternarFavoritoStorage,
   verificarIsFavorito,
 } from "./favoritesStorage";
+import { useCart } from "../cart/cartContext";
+import { formatarNotaMedia } from "../reviews/reputation";
+import "../reviews/reviews.css";
 import { LocationMapEmbed } from "./LocationMapEmbed";
 import { UFS_BRASIL, obterTodosMunicipiosPorUf } from "./locationAgro";
 import {
@@ -374,6 +377,33 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
       return;
     }
     navigate(routes.chatAd(anuncio.id));
+  }
+
+  const { itens: cartItems, add: addToCart, busy: cartBusy } = useCart();
+  const noCarrinho = cartItems.some((item) => item.anuncioId === id);
+
+  useEffect(() => {
+    if (!session?.token || !anuncio || anuncio.id !== id) return;
+    if (sessionStorage.getItem("safra_pending_cart") !== id) return;
+    sessionStorage.removeItem("safra_pending_cart");
+    void addToCart(id)
+      .then(() => setActiveToast("Lote adicionado ao seu carrinho!"))
+      .catch((error: Error) => setActiveToast(error.message));
+  }, [session?.token, anuncio, id, addToCart]);
+
+  async function handleAdicionarAoCarrinho() {
+    if (!anuncio) return;
+    if (!session) {
+      sessionStorage.setItem("safra_pending_cart", anuncio.id);
+      onOpenDialog?.("login");
+      return;
+    }
+    try {
+      await addToCart(anuncio.id);
+      setActiveToast("Lote adicionado ao seu carrinho!");
+    } catch (error) {
+      setActiveToast(error instanceof Error ? error.message : "Não foi possível adicionar o lote.");
+    }
   }
 
   // Estados e fluxos de Denúncia de Anúncio (US-037)
@@ -2318,6 +2348,26 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                     <Icon name="chat" />
                     <span>Conversar com o Vendedor</span>
                   </button>
+                  {/* Botão Adicionar ao Carrinho (US-039) */}
+                  {noCarrinho ? (
+                    <Link
+                      to={routes.cart}
+                      className="button button--secondary button--full ad-cart-cta-btn ad-cart-cta-btn--in-cart"
+                    >
+                      <Icon name="check" />
+                      <span>✓ No Carrinho (Ver Carrinho)</span>
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button--outline button--full ad-cart-cta-btn"
+                      onClick={handleAdicionarAoCarrinho}
+                      disabled={cartBusy}
+                    >
+                      <Icon name="cart" />
+                      <span>Adicionar ao Carrinho</span>
+                    </button>
+                  )}
                   {/* Botão de Favoritar Lote (US-025) */}
                   <button
                     type="button"
@@ -2439,6 +2489,15 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
                       ? `${producerProfile.city} — ${producerProfile.state}`
                       : `${anuncio.cidade} — ${anuncio.uf}`}
                   </span>
+                  {(() => {
+                    const rep = producerProfile?.reputacao ?? { media: 0, total: 0 };
+                    if (rep.total === 0) return null;
+                    return (
+                      <span className="reputation-pill">
+                        ★ {formatarNotaMedia(rep.media)} ({rep.total})
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <p className="ad-producer-preview-bio">

@@ -8040,4 +8040,81 @@
   color: #166534;
 }
 
+/* US-040 — Resumo do Pedido no card de Meus Anúncios */
+.my-ad-card__order-box {
+  margin-bottom: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.my-ad-card__order-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: #78350f;
+}
+
+.my-ad-card__order-status {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.my-ad-card__order-status--paid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.my-ad-card__order-meta {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #78350f;
+  line-height: 1.4;
+}
+
+.my-ad-card__order-chat-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #166534;
+  text-decoration: none;
+  cursor: pointer;
+  width: fit-content;
+}
+
+.my-ad-card__order-chat-link:hover {
+  text-decoration: underline;
+}
+
+.my-ad-card__order-chat-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.my-ad-card__order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
 

@@ -310,6 +310,41 @@ export function obterChatPorAnuncioEComprador(
   return chats.find((c) => c.anuncioId === anuncioId && c.compradorId === compradorId) || null;
 }
 
+export function garantirChatParaPedido(params: {
+  anuncio: MarketplaceAd;
+  compradorId: string;
+  compradorNome: string;
+}): ChatRoom {
+  const { anuncio, compradorId, compradorNome } = params;
+  const existente = obterChatPorAnuncioEComprador(anuncio.id, compradorId);
+  if (existente) return existente;
+
+  const agora = new Date().toISOString();
+  const chats = obterChatsArmazenados();
+  const novaSala: ChatRoom = {
+    id: `chat_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    anuncioId: anuncio.id,
+    anuncioTitulo: anuncio.titulo,
+    anuncioImagem: anuncio.fotos?.[0] || "",
+    anuncioPrecoTotal: anuncio.precoTotal,
+    anuncioCategoria: anuncio.categoria,
+    anuncioCidade: anuncio.cidade,
+    anuncioUf: anuncio.uf,
+    compradorId,
+    compradorNome,
+    compradorAvatar: obterAvatarUsuario(compradorId),
+    vendedorId: anuncio.vendedorId,
+    vendedorNome: anuncio.vendedorNome || "Produtor Rural",
+    vendedorAvatar: anuncio.vendedorAvatar || obterAvatarUsuario(anuncio.vendedorId),
+    mensagens: [],
+    criadoEm: agora,
+    atualizadoEm: agora,
+  };
+
+  salvarChats([novaSala, ...chats]);
+  return novaSala;
+}
+
 export function obterTotalNaoLidas(usuarioId: string): number {
   if (!usuarioId) return 0;
   const chats = obterChatsArmazenados();
@@ -578,3 +613,43 @@ export function simularRespostaVendedor(chatId: string, textoResposta?: string):
   const avatar = chat.vendedorAvatar || obterAvatarUsuario(chat.vendedorId);
   return enviarMensagem(chat.id, chat.vendedorId, chat.vendedorNome, texto, avatar);
 }
+
+/**
+ * Encerra (somente leitura) todos os chats de terceiros vinculados a um anúncio vendido,
+ * mantendo o chat do comprador vencedor aberto para alinhamento logístico (US-043).
+ */
+export function encerrarChatsDeTerceiros(
+  anuncioId: string,
+  compradorVencedorId: string,
+): number {
+  const chats = obterChatsArmazenados();
+  if (chats.length === 0) return 0;
+
+  let encerrados = 0;
+  let mudou = false;
+
+  const atualizados = chats.map((room) => {
+    if (room.anuncioId !== anuncioId) return room;
+    if (room.compradorId === compradorVencedorId) {
+      if (room.status !== "ATIVO") {
+        mudou = true;
+        return { ...room, status: "ATIVO" as const };
+      }
+      return room;
+    }
+
+    mudou = true;
+    encerrados += 1;
+    return {
+      ...room,
+      status: "ENCERRADO" as const,
+      anuncioEstadoComercial: "ENCERRADO",
+    };
+  });
+
+  if (mudou) {
+    salvarChats(atualizados);
+  }
+  return encerrados;
+}
+

@@ -1,3 +1,4 @@
+import type { PublicReview } from "../reviews/reviews.types";
 import type {
   AdStatus,
   AnimalLotAd,
@@ -1033,7 +1034,7 @@ export interface PerfilPublicoApi {
     telefoneComercial: string | null;
   } | null;
   reputacao?: { media: number | null; totalAvaliacoes: number };
-  avaliacoes?: unknown[];
+  avaliacoes?: PublicReview[];
 }
 
 export async function apiObterPerfilPublico(

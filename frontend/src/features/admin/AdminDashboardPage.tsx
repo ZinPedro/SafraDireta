@@ -2030,9 +2030,11 @@ export function AdminDashboardPage() {
                     key={f.id}
                     type="button"
                     className={`admin-filter-pill ${reportFilter === f.id ? "is-active" : ""}`}
+                    aria-pressed={reportFilter === f.id}
                     onClick={() => setReportFilter(f.id)}
                   >
-                    {f.label} ({f.count})
+                    {f.label}
+                    <span className="admin-filter-pill__count">{f.count}</span>
                   </button>
                 ))}
               </div>

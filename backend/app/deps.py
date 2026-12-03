@@ -8,6 +8,7 @@ from psycopg import Connection
 from app.database import get_connection
 from app.errors import ErroApp, nao_autenticado, nao_encontrado, proibido
 from app.security import hash_token
+from app.services import reserva_service
 
 # auto_error=False: quem decide a resposta de erro somos nos (formato padrao).
 # Usar HTTPBearer tambem faz aparecer o botao "Authorize" na /docs.
@@ -125,3 +126,8 @@ def exigir_admin(
         raise proibido("Acesso negado. Requer privilégios de administrador.")
         
     return atual
+
+
+def liberar_reservas_vencidas(conn: Connection = Depends(get_connection)) -> None:
+    """Roda antes de rotas que mostram ou usam disponibilidade de lote (US040)."""
+    reserva_service.expirar(conn)

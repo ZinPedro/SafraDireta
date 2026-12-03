@@ -3,7 +3,8 @@ import { BrowserRouter, Route, Routes, useLocation, useNavigate } from "react-ro
 import { RegistrationPage } from "./features/registration/RegistrationPage";
 import { CorporateRegistrationPage } from "./features/corporate-registration/CorporateRegistrationPage";
 import { SellerUpgradePage } from "./features/seller-upgrade/SellerUpgradePage";
-import { AuthProvider } from "./context/AuthContext";
+import { CartProvider } from "./features/cart/CartProvider";
+import { AuthProvider } from "./context/SessionProvider";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { LoginDialog } from "./features/login/LoginDialog";
 import { ResetPasswordPage } from "./features/login/ResetPasswordPage";
@@ -23,6 +24,9 @@ import { PublicProducerProfilePage } from "./features/ads/PublicProducerProfileP
 import { ProducersPage } from "./features/ads/ProducersPage";
 import { NegotiationsPage } from "./features/chat/NegotiationsPage";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
+import { CartPage } from "./features/cart/CartPage";
+import { OrdersPage } from "./features/orders/OrdersPage";
+import { PaymentPage } from "./features/orders/PaymentPage";
 import { AdminBar } from "./features/admin/AdminBar";
 import { AdminDashboardPage } from "./features/admin/AdminDashboardPage";
 import { ADMIN_SECRET_SLUG, routes } from "./data/site";
@@ -123,6 +127,9 @@ function Site() {
           <Route path="/negociacoes/:chatId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path="/negociacoes/anuncio/:anuncioId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
           <Route path={routes.notifications} element={<NotificationsPage onOpenDialog={openFeature} />} />
+          <Route path={routes.cart} element={<CartPage onOpenDialog={openFeature} />} />
+          <Route path={routes.orders} element={<OrdersPage onOpenDialog={openFeature} />} />
+          <Route path="/pedidos/:pedidoId/pagar" element={<PaymentPage onOpenDialog={openFeature} />} />
           <Route path={routes.passwordRecovery} element={<ResetPasswordPage onOpenDialog={openFeature} />} />
           <Route
             path={routes.guide}
@@ -184,7 +191,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Site />
+        <CartProvider>
+          <Site />
+        </CartProvider>
       </AuthProvider>
     </BrowserRouter>
   );

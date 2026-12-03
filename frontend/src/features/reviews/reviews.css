@@ -1,0 +1,243 @@
+.review-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 1100;
+}
+
+.review-modal {
+  width: 100%;
+  max-width: 480px;
+  padding: 1.5rem;
+  border-radius: 16px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.review-modal__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.review-modal__header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.review-modal__subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  color: #64748b;
+}
+
+.review-modal__target {
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 0.86rem;
+  color: #334155;
+}
+
+.review-modal__stars-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.review-modal__label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+.review-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.review-star-btn {
+  border: 0;
+  background: none;
+  padding: 0.15rem 0.25rem;
+  font-size: 1.9rem;
+  line-height: 1;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+
+.review-star-btn:hover {
+  transform: scale(1.1);
+}
+
+.review-star-btn--active {
+  color: #f59e0b;
+}
+
+.review-stars-caption {
+  margin-left: 0.4rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.review-modal__error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #b91c1c;
+}
+
+.review-modal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.review-modal__field-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+.review-modal__counter {
+  font-weight: 500;
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+.review-modal__field textarea {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font-family: inherit;
+  font-size: 0.88rem;
+  resize: vertical;
+}
+
+.review-modal__field textarea:focus {
+  outline: none;
+  border-color: #245e2e;
+  box-shadow: 0 0 0 3px rgba(36, 94, 46, 0.12);
+}
+
+.review-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+
+/* Badges e listas de reputação */
+.reputation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.8rem;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.reputation-pill--empty {
+  background: #f1f5f9;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.my-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.producer-reviews-section {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border-radius: 16px;
+  border: 1px solid var(--color-border);
+  background: #ffffff;
+}
+
+.producer-reviews-section__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.producer-reviews-section__header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.producer-reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.producer-review-card {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.producer-review-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.producer-review-card__author {
+  font-weight: 700;
+  color: #0f172a;
+  font-size: 0.92rem;
+}
+
+.producer-review-card__stars {
+  color: #d97706;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.producer-review-card__meta {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.producer-review-card__comment {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  color: #334155;
+  line-height: 1.45;
+}

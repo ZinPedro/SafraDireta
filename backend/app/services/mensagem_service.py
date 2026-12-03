@@ -62,7 +62,7 @@ def _formatar_lista(conn: Connection, linhas: list) -> list:
 def _participante(conn: Connection, conversa_id, eu, bloquear=False) -> dict:
     """Conversa para um participante; quem nao participa recebe 404."""
     linha = conn.execute(
-        f"""SELECT v.id, v.comprador_id, v.vendedor_id, a.titulo, a.estado_comercial
+        f"""SELECT v.id, v.anuncio_id, v.comprador_id, v.vendedor_id, a.titulo, a.estado_comercial
             FROM safradireta.conversa v
             JOIN safradireta.anuncio a ON a.id = v.anuncio_id
             WHERE v.id = %s AND (v.comprador_id = %s OR v.vendedor_id = %s)
@@ -133,6 +133,15 @@ def enviar(
         raise
 
 
+def _comprou(conn, conversa) -> bool:
+    """Quem pagou o lote segue conversando com o vendedor para combinar a entrega (US043)."""
+    return conn.execute(
+        """SELECT 1 FROM safradireta.pedido WHERE anuncio_id = %s AND comprador_id = %s
+           AND status IN ('PAGO', 'EM_TRANSPORTE', 'CONCLUIDO')""",
+        (conversa["anuncio_id"], conversa["comprador_id"]),
+    ).fetchone() is not None
+
+
 def _enviar(conn, eu, conversa_id, texto, mensagem_id, validos, checksums, caminhos):
     with conn.transaction():
         conversa = _participante(conn, conversa_id, eu, bloquear=True)
@@ -141,7 +150,7 @@ def _enviar(conn, eu, conversa_id, texto, mensagem_id, validos, checksums, camin
         if existente is not None:
             return existente, False
 
-        if conversa["estado_comercial"] in _ENCERRADOS:
+        if conversa["estado_comercial"] in _ENCERRADOS and not _comprou(conn, conversa):
             raise conflito("Este anúncio foi encerrado; não é possível enviar novas mensagens.")
 
         nova = conn.execute(

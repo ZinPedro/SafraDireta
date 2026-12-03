@@ -20,6 +20,11 @@ import {
 } from "./ads.types";
 import type { EncerramentoAnuncioPayload, MarketplaceAd } from "./ads.types";
 import { CloseAdModal } from "./CloseAdModal";
+import type { Order } from "../orders/orders.types";
+import { enviarAvaliacao, registrarEnvio } from "../orders/ordersApi";
+import { useOrders } from "../orders/useOrders";
+import { apiListarConversas } from "../chat/chatApi";
+import { ReviewModal } from "../reviews/ReviewModal";
 import "./ads.css";
 
 interface MyAdsPageProps {
@@ -36,6 +41,11 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
   const [adToPause, setAdToPause] = useState<MarketplaceAd | null>(null);
   const [adToClose, setAdToClose] = useState<MarketplaceAd | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
+  const token = session?.vendedorEstado === "HABILITADO" ? session.token : undefined;
+  const { orders, reviews, error: ordersError, updateOrder, updateReview } = useOrders(token, "vendedor");
+  const orderAdsKey = orders.map((order) => `${order.anuncioId}:${order.status}`).join(",");
+  const [shipping, setShipping] = useState(false);
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(() => {
     const state = location.state as { toastMessage?: string } | null;
     return state?.toastMessage || null;
@@ -52,9 +62,15 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
     if (!session || session.vendedorEstado !== "HABILITADO" || isBlockedSeller) return;
 
     let isMounted = true;
-    listarMeusAnuncios(session.conta.id)
+    listarMeusAnuncios(
+      session.conta.id,
+      orderAdsKey ? orderAdsKey.split(",").map((entry) => entry.split(":")[0]) : [],
+    )
       .then((resultado) => {
         if (isMounted) setAnuncios(resultado);
+      })
+      .catch(() => {
+        if (isMounted) setToastMessage("Não foi possível carregar os anúncios.");
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);
@@ -63,7 +79,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
     return () => {
       isMounted = false;
     };
-  }, [session, isBlockedSeller]);
+  }, [session, isBlockedSeller, orderAdsKey]);
 
   // Efeito para fechar o modal com tecla ESC
   useEffect(() => {
@@ -214,6 +230,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
         </div>
 
         {/* Feedback Toast */}
+        {ordersError && <p role="alert">{ordersError}</p>}
         {toastMessage && (
           <div className="ad-alert ad-alert--success ad-alert--toast" role="status">
             <Icon name="leaf" />
@@ -324,6 +341,11 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
           <div className="my-ads-grid">
             {anunciosFiltrados.map((anuncio) => {
               const [tag1, tag2] = obterTagsAnuncio(anuncio);
+              const pedido = orders.find((order) =>
+                order.anuncioId === anuncio.id &&
+                order.status !== "CANCELADO" && order.status !== "EXPIRADO",
+              );
+              const isReserved = pedido?.status === "AGUARDANDO_PAGAMENTO";
               const isSold = anuncio.status === "VENDIDO";
               const isCanceled = anuncio.status === "CANCELADO";
               const isClosed = isSold || isCanceled;
@@ -477,6 +499,138 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                       </div>
                     )}
 
+                    {/* Resumo do Pedido Vinculado (US-040 / US-042) */}
+                    {(() => {
+                      if (
+                        !pedido ||
+                        (pedido.status !== "AGUARDANDO_PAGAMENTO" &&
+                          pedido.status !== "PAGO" &&
+                          pedido.status !== "EM_TRANSPORTE" &&
+                          pedido.status !== "CONCLUIDO")
+                      ) {
+                        return null;
+                      }
+                      const statusLabel =
+                        pedido.status === "CONCLUIDO"
+                          ? "Concluído (Recebido)"
+                          : pedido.status === "EM_TRANSPORTE"
+                          ? "Em Transporte"
+                          : pedido.status === "PAGO"
+                          ? "Pago"
+                          : "Aguardando Pagamento (30 min)";
+
+                      return (
+                        <div
+                          className="my-ad-card__order-box"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="my-ad-card__order-header">
+                            <strong>Pedido {pedido.codigo}</strong>
+                            <span
+                              className={`my-ad-card__order-status ${
+                                pedido.status === "PAGO" ||
+                                pedido.status === "EM_TRANSPORTE" ||
+                                pedido.status === "CONCLUIDO"
+                                  ? "my-ad-card__order-status--paid"
+                                  : ""
+                              }`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <p className="my-ad-card__order-meta">
+                            Comprador: <strong>{pedido.compradorNome}</strong> ·
+                            Frete:{" "}
+                            {pedido.frete.modalidade === "SAFRALOG"
+                              ? `SafraLog (${pedido.frete.destinoCidade}/${pedido.frete.destinoUf})`
+                              : "FOB (Retirada)"}{" "}
+                            · Total:{" "}
+                            <strong>
+                              {pedido.valorTotal.toLocaleString("pt-BR", {
+                                style: "currency",
+                                currency: "BRL",
+                              })}
+                            </strong>
+                          </p>
+                          <div className="my-ad-card__order-actions">
+                            <button
+                              type="button"
+                              className="my-ad-card__order-chat-link"
+                              onClick={async (event) => {
+                                event.stopPropagation();
+                                if (!token) return;
+                                try {
+                                  for (let page = 1; ; page += 1) {
+                                    const response = await apiListarConversas(token, page, 50);
+                                    const conversa = response.itens.find((c) =>
+                                      c.anuncio.id === anuncio.id && c.comprador.id === pedido.compradorId,
+                                    );
+                                    if (conversa) {
+                                      navigate(routes.chatRoom(conversa.id));
+                                      return;
+                                    }
+                                    if (!response.itens.length || page * 50 >= response.total) break;
+                                  }
+                                  setToastMessage("Ainda não há uma conversa com o comprador deste pedido.");
+                                } catch (error) {
+                                  setToastMessage(error instanceof Error ? error.message : "Não foi possível abrir a conversa.");
+                                }
+                              }}
+                            >
+                              <Icon name="chat" /> Abrir chat com o comprador
+                            </button>
+                            {pedido.status === "PAGO" && session?.conta?.id && (
+                              <button
+                                type="button"
+                                className="button button--outline button--small"
+                                disabled={shipping}
+                                onClick={async (event) => {
+                                  event.stopPropagation();
+                                  if (!token || shipping) return;
+                                  setShipping(true);
+                                  try {
+                                    updateOrder(await registrarEnvio(token, pedido.id));
+                                    setToastMessage(`Pedido ${pedido.codigo} marcado como em transporte.`);
+                                  } catch (error) {
+                                    setToastMessage(error instanceof Error ? error.message : "Não foi possível registrar o envio.");
+                                  } finally {
+                                    setShipping(false);
+                                  }
+                                }}
+                              >
+                                Marcar como Em Transporte
+                              </button>
+                            )}
+                            {pedido.status === "CONCLUIDO" &&
+                              session?.conta?.id &&
+                              (() => {
+                                const minhaAvaliacao =
+                                  reviews[pedido.id];
+                                if (minhaAvaliacao) {
+                                  return (
+                                    <span className="my-review-badge">
+                                      Sua avaliação: ★ {minhaAvaliacao.nota},0
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    className="button button--primary button--small"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setReviewOrder(pedido);
+                                    }}
+                                  >
+                                    ★ Avaliar Comprador
+                                  </button>
+                                );
+                              })()}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {anuncio.categoria === "GRAOS" ? (
                       <div className="my-ad-card__metrics">
                         <div>
@@ -542,7 +696,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                       <button
                         type="button"
                         className="button button--outline button--small my-ad-card__btn-edit"
-                        disabled={isBlockedModeration || isClosed}
+                        disabled={isBlockedModeration || isClosed || isReserved}
                         title={
                           isClosed
                             ? "Lotes encerrados não aceitam edição de valores"
@@ -552,7 +706,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                         }
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (!isClosed && !isBlockedModeration) {
+                          if (!isClosed && !isBlockedModeration && !isReserved) {
                             navigate(`/anuncios/${anuncio.id}/editar`);
                           }
                         }}
@@ -581,7 +735,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                       </button>
 
                       {/* Ação de Encerrar Lote (US-016) - visível em Ativo ou Pausado */}
-                      {!isClosed && !isBlockedModeration && (
+                      {!isClosed && !isBlockedModeration && !isReserved && (
                         <button
                           type="button"
                           className="button button--outline button--small my-ad-card__btn-close-ad"
@@ -596,7 +750,7 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
                       )}
 
                       {/* Ação de Pausar / Reativar (US-015 + Governança) */}
-                      {!isClosed && (
+                      {!isClosed && !isReserved && (
                         isPausedModeration || isInReview || isBlockedModeration ? (
                           <button
                             type="button"
@@ -703,6 +857,21 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {reviewOrder && session?.conta?.id && (
+        <ReviewModal
+          titulo={`Avaliar Comprador · ${reviewOrder.codigo}`}
+          subtitulo={`Lote: ${reviewOrder.loteSnapshot.titulo}`}
+          nomeAvaliado={reviewOrder.compradorNome}
+          onClose={() => setReviewOrder(null)}
+          onSubmit={async (nota, comentario) => {
+            if (!token) return;
+            updateReview(await enviarAvaliacao(token, reviewOrder.id, nota, comentario));
+            setReviewOrder(null);
+            setToastMessage(`Avaliação enviada para ${reviewOrder.compradorNome}.`);
+          }}
+        />
       )}
     </div>
   );

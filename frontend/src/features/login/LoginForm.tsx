@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "../../components/Icon";
-import { saveSession } from "../../context/session";
+import { getSession, saveSession, updateSession } from "../../context/session";
 import { loadUserProfile } from "../profile/profile";
 
 type LoginFormProps = {
@@ -72,6 +72,27 @@ export function LoginForm({ onPreview, onRecovery, onRegister, authenticationErr
             estadoVendedor,
             data.conta?.avatar_url ?? data.conta?.avatarUrl
           );
+
+          // Aplica a situação persistida no servidor antes de exibir a área logada.
+          // O AuthProvider também revalida a sessão ao iniciar; esta confirmação evita
+          // que a navegação pós-login use por alguns instantes um papel antigo do navegador.
+          try {
+            const meResponse = await fetch("/api/auth/me", {
+              headers: { Authorization: `Bearer ${data.token}` },
+            });
+            if (meResponse.ok && getSession()?.token === data.token) {
+              const me = await meResponse.json();
+              if (getSession()?.token === data.token) {
+                updateSession({
+                  conta: me.conta,
+                  vendedorEstado: me.vendedor?.estado ?? null,
+                });
+              }
+            }
+          } catch {
+            // Login permanece disponível mesmo se a confirmação temporariamente falhar.
+          }
+
           loadUserProfile().catch(() => {});
         }
         onPreview();

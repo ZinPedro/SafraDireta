@@ -1,4 +1,5 @@
 import type { AppNotification, NotificationFilterTab } from "./notification.types";
+import { MOCK_API } from "../../dev/mockApi";
 import {
   apiListarNotificacoes,
   apiMarcarNotificacaoLida,
@@ -210,9 +211,9 @@ export async function sincronizarNotificacoesComBackend(
       const todasLocais = carregarNotificacoesRaw();
       const outrosUsuarios = todasLocais.filter((n) => n.usuarioId !== usuarioId);
       // Preserva notificações locais exclusivas de mock (prefixo notif_) que não têm equivalente no banco ainda
-      const locaisExclusivas = todasLocais.filter(
+      const locaisExclusivas = MOCK_API ? todasLocais.filter(
         (n) => n.usuarioId === usuarioId && !UUID_RE.test(n.id)
-      );
+      ) : [];
       const combinadasUsuario = [...remotas, ...locaisExclusivas].sort(
         (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
       );
@@ -237,9 +238,9 @@ export async function obterNaoLidasBackend(
   if (!usuarioId || !token || token.startsWith("admin-")) return null;
   try {
     const res = await apiObterNaoLidasNotificacoes(token);
-    const locaisExclusivasNaoLidas = carregarNotificacoesRaw().filter(
+    const locaisExclusivasNaoLidas = MOCK_API ? carregarNotificacoesRaw().filter(
       (n) => n.usuarioId === usuarioId && !UUID_RE.test(n.id) && !n.lida
-    ).length;
+    ).length : 0;
     return (res.naoLidas ?? 0) + locaisExclusivasNaoLidas;
   } catch {
     return null;
@@ -274,4 +275,3 @@ export async function marcarTodasComoLidasAsync(
     }
   }
 }
-

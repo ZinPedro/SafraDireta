@@ -27,7 +27,46 @@ export const routes = {
   admin: ADMIN_SECRET_SLUG,
 } as const;
 
-// Categorias de navegação. Os destaques da home serão definidos pelo mercado.
+export const homeFeaturedCategories = [
+  {
+    id: "boi-gordo",
+    name: "Boi Gordo",
+    description: "Pecuária de corte",
+    eyebrow: "Pecuária",
+    image: "cattle",
+    href: `${routes.market}?categoria=ANIMAL`,
+  },
+  {
+    id: "milho",
+    name: "Milho",
+    description: "Grãos e nutrição",
+    eyebrow: "Grãos",
+    image: "corn",
+    href: `${routes.market}?categoria=GRAOS&cultura=MILHO`,
+  },
+  {
+    id: "soja",
+    name: "Soja",
+    description: "Oleaginosas",
+    eyebrow: "Grãos",
+    image: "soy",
+    href: `${routes.market}?categoria=GRAOS&cultura=SOJA`,
+  },
+  {
+    id: "cafe",
+    name: "Café",
+    description: "Grãos especiais",
+    eyebrow: "Grãos especiais",
+    image: "coffee",
+    href: `${routes.market}?categoria=GRAOS&cultura=CAFE`,
+  },
+] as const;
+
+export const otherMarketCategories = [
+  { name: "Trigo", href: `${routes.market}?categoria=GRAOS&cultura=TRIGO` },
+  { name: "Outras culturas", href: `${routes.market}?categoria=GRAOS&cultura=OUTRO` },
+] as const;
+
 export const navigationCategories = [
   "Café",
   "Boi gordo",

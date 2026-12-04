@@ -24,6 +24,7 @@ import {
 } from "./adminApi";
 import type { DenunciaAdminApi } from "./adminApi";
 import { criarNotificacao } from "../notifications/notificationsStorage";
+import { MOCK_API } from "../../dev/mockApi";
 
 // ---------------------------------------------------------------------------
 // Credenciais Oficiais de Demonstração do Backoffice
@@ -502,7 +503,7 @@ export async function autenticarAdmin(
     senha === ADMIN_DEMO_PASS &&
     (cleanPin === ADMIN_DEMO_PIN || cleanPin === "123456");
 
-  if (isDemo) {
+  if (MOCK_API && isDemo) {
     saveSession(
       "admin-token-backoffice-v1",
       {
@@ -526,6 +527,7 @@ export async function autenticarAdmin(
 // Gestão de Contas Corporativas (Aba 1)
 // ---------------------------------------------------------------------------
 export function listarEmpresasAdmin(): CorporateVerificationRecord[] {
+  if (!MOCK_API) return [];
   let base: CorporateVerificationRecord[] = [];
   try {
     const raw = localStorage.getItem(ADMIN_PJ_STORAGE_KEY);
@@ -1612,6 +1614,7 @@ export async function moderarAnuncioDenunciadoAdminAsync(params: {
 // Governança de Produtores e Vendedores (Aba 3)
 // ---------------------------------------------------------------------------
 export function listarProdutoresAdmin(): ProducerGovernanceRecord[] {
+  if (!MOCK_API) return [];
   let base: ProducerGovernanceRecord[] = [];
   let modificado = false;
 
@@ -3448,5 +3451,4 @@ export async function alterarSeloVerificadoEmpresaAdminAsync(
     syncedBackend: true,
   };
 }
-
 

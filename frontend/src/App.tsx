@@ -1,37 +1,80 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { RegistrationPage } from "./features/registration/RegistrationPage";
-import { CorporateRegistrationPage } from "./features/corporate-registration/CorporateRegistrationPage";
-import { SellerUpgradePage } from "./features/seller-upgrade/SellerUpgradePage";
 import { CartProvider } from "./features/cart/CartProvider";
 import { AuthProvider } from "./context/SessionProvider";
-import { ProfilePage } from "./features/profile/ProfilePage";
-import { LoginDialog } from "./features/login/LoginDialog";
-import { ResetPasswordPage } from "./features/login/ResetPasswordPage";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { DevelopmentDialog } from "./components/DevelopmentDialog";
 import { LegalDialog } from "./components/LegalDialog";
-import { HomePage } from "./pages/HomePage";
-import { DevelopmentPage } from "./pages/DevelopmentPage";
-import { MarketPage } from "./features/ads/MarketPage";
-import { FavoritesPage } from "./features/ads/FavoritesPage";
-import { AnimalAdCreatePage } from "./features/ads/AnimalAdCreatePage";
-import { MyAdsPage } from "./features/ads/MyAdsPage";
-import { AdDetailPage } from "./features/ads/AdDetailPage";
-import { AdEditPage } from "./features/ads/AdEditPage";
-import { PublicProducerProfilePage } from "./features/ads/PublicProducerProfilePage";
-import { ProducersPage } from "./features/ads/ProducersPage";
-import { NegotiationsPage } from "./features/chat/NegotiationsPage";
-import { NotificationsPage } from "./features/notifications/NotificationsPage";
-import { CartPage } from "./features/cart/CartPage";
-import { OrdersPage } from "./features/orders/OrdersPage";
-import { PaymentPage } from "./features/orders/PaymentPage";
 import { AdminBar } from "./features/admin/AdminBar";
-import { AdminDashboardPage } from "./features/admin/AdminDashboardPage";
+import { LoginDialog } from "./features/login/LoginDialog";
 import { ADMIN_SECRET_SLUG, routes } from "./data/site";
 import type { DevelopmentFeature } from "./data/site";
 import "./App.css";
+
+const RegistrationPage = lazy(() =>
+  import("./features/registration/RegistrationPage").then((m) => ({ default: m.RegistrationPage })),
+);
+const CorporateRegistrationPage = lazy(() =>
+  import("./features/corporate-registration/CorporateRegistrationPage").then((m) => ({
+    default: m.CorporateRegistrationPage,
+  })),
+);
+const SellerUpgradePage = lazy(() =>
+  import("./features/seller-upgrade/SellerUpgradePage").then((m) => ({ default: m.SellerUpgradePage })),
+);
+const ProfilePage = lazy(() =>
+  import("./features/profile/ProfilePage").then((m) => ({ default: m.ProfilePage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("./features/login/ResetPasswordPage").then((m) => ({ default: m.ResetPasswordPage })),
+);
+const HomePage = lazy(() => import("./pages/HomePage").then((m) => ({ default: m.HomePage })));
+const DevelopmentPage = lazy(() =>
+  import("./pages/DevelopmentPage").then((m) => ({ default: m.DevelopmentPage })),
+);
+const MarketPage = lazy(() =>
+  import("./features/ads/MarketPage").then((m) => ({ default: m.MarketPage })),
+);
+const FavoritesPage = lazy(() =>
+  import("./features/ads/FavoritesPage").then((m) => ({ default: m.FavoritesPage })),
+);
+const AnimalAdCreatePage = lazy(() =>
+  import("./features/ads/AnimalAdCreatePage").then((m) => ({ default: m.AnimalAdCreatePage })),
+);
+const MyAdsPage = lazy(() =>
+  import("./features/ads/MyAdsPage").then((m) => ({ default: m.MyAdsPage })),
+);
+const AdDetailPage = lazy(() =>
+  import("./features/ads/AdDetailPage").then((m) => ({ default: m.AdDetailPage })),
+);
+const AdEditPage = lazy(() =>
+  import("./features/ads/AdEditPage").then((m) => ({ default: m.AdEditPage })),
+);
+const PublicProducerProfilePage = lazy(() =>
+  import("./features/ads/PublicProducerProfilePage").then((m) => ({ default: m.PublicProducerProfilePage })),
+);
+const ProducersPage = lazy(() =>
+  import("./features/ads/ProducersPage").then((m) => ({ default: m.ProducersPage })),
+);
+const NegotiationsPage = lazy(() =>
+  import("./features/chat/NegotiationsPage").then((m) => ({ default: m.NegotiationsPage })),
+);
+const NotificationsPage = lazy(() =>
+  import("./features/notifications/NotificationsPage").then((m) => ({ default: m.NotificationsPage })),
+);
+const CartPage = lazy(() =>
+  import("./features/cart/CartPage").then((m) => ({ default: m.CartPage })),
+);
+const OrdersPage = lazy(() =>
+  import("./features/orders/OrdersPage").then((m) => ({ default: m.OrdersPage })),
+);
+const PaymentPage = lazy(() =>
+  import("./features/orders/PaymentPage").then((m) => ({ default: m.PaymentPage })),
+);
+const AdminDashboardPage = lazy(() =>
+  import("./features/admin/AdminDashboardPage").then((m) => ({ default: m.AdminDashboardPage })),
+);
 
 const pageTitles: Record<string, string> = {
   [routes.registration]: "Crie sua conta | SafraDireta",
@@ -105,54 +148,89 @@ function Site() {
       <AdminBar />
       {!isRegistrationPage && <Header key={location.pathname} onOpenDialog={openFeature} />}
       <main id="main-content" ref={mainRef} tabIndex={-1}>
-        <Routes>
-          <Route path={ADMIN_SECRET_SLUG} element={<AdminDashboardPage />} />
-          <Route path={routes.registration} element={<RegistrationPage onOpenDialog={openFeature} />} />
-          <Route path={routes.sellerUpgrade} element={<SellerUpgradePage onOpenDialog={openFeature} />} />
-          <Route path={routes.profile} element={<ProfilePage onOpenDialog={openFeature} />} />
-          <Route path={routes.corporateRegistration} element={<CorporateRegistrationPage onOpenDialog={openFeature} />} />
-          <Route
-            path={routes.home}
-            element={<HomePage onOpenDialog={openFeature} />}
-          />
-          <Route path={routes.market} element={<MarketPage onOpenDialog={openFeature} />} />
-          <Route path={routes.favorites} element={<FavoritesPage onOpenDialog={openFeature} />} />
-          <Route path={routes.createAd} element={<AnimalAdCreatePage onOpenDialog={openFeature} />} />
-          <Route path={routes.myAds} element={<MyAdsPage onOpenDialog={openFeature} />} />
-          <Route path={routes.adEdit} element={<AdEditPage onOpenDialog={openFeature} />} />
-          <Route path="/anuncios/:id" element={<AdDetailPage onOpenDialog={openFeature} />} />
-          <Route path="/produtor/:id" element={<PublicProducerProfilePage />} />
-          <Route path={routes.producers} element={<ProducersPage onOpenDialog={openFeature} />} />
-          <Route path={routes.chat} element={<NegotiationsPage onOpenDialog={openFeature} />} />
-          <Route path="/negociacoes/:chatId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
-          <Route path="/negociacoes/anuncio/:anuncioId" element={<NegotiationsPage onOpenDialog={openFeature} />} />
-          <Route path={routes.notifications} element={<NotificationsPage onOpenDialog={openFeature} />} />
-          <Route path={routes.cart} element={<CartPage onOpenDialog={openFeature} />} />
-          <Route path={routes.orders} element={<OrdersPage onOpenDialog={openFeature} />} />
-          <Route path="/pedidos/:pedidoId/pagar" element={<PaymentPage onOpenDialog={openFeature} />} />
-          <Route path={routes.passwordRecovery} element={<ResetPasswordPage onOpenDialog={openFeature} />} />
-          <Route
-            path={routes.guide}
-            element={
-              <DevelopmentPage
-                title="Seu caminho pelo SafraDireta."
-                description="Estamos preparando um guia para ajudar você a criar sua conta, explorar o mercado e dar os próximos passos."
-                onOpenDialog={openFeature}
-              />
-            }
-          />
-          <Route
-            path="*"
-            element={
-              <DevelopmentPage
-                title="Este caminho ainda não foi plantado."
-                description="Não encontramos a página que você procurou. Volte ao início para continuar explorando o SafraDireta."
-                onOpenDialog={openFeature}
-                notFound
-              />
-            }
-          />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="route-loading" role="status">
+              Carregando página…
+            </div>
+          }
+        >
+          <Routes>
+            <Route path={ADMIN_SECRET_SLUG} element={<AdminDashboardPage />} />
+            <Route
+              path={routes.registration}
+              element={<RegistrationPage onOpenDialog={openFeature} />}
+            />
+            <Route
+              path={routes.sellerUpgrade}
+              element={<SellerUpgradePage onOpenDialog={openFeature} />}
+            />
+            <Route path={routes.profile} element={<ProfilePage onOpenDialog={openFeature} />} />
+            <Route
+              path={routes.corporateRegistration}
+              element={<CorporateRegistrationPage onOpenDialog={openFeature} />}
+            />
+            <Route path={routes.home} element={<HomePage onOpenDialog={openFeature} />} />
+            <Route path={routes.market} element={<MarketPage onOpenDialog={openFeature} />} />
+            <Route path={routes.favorites} element={<FavoritesPage onOpenDialog={openFeature} />} />
+            <Route
+              path={routes.createAd}
+              element={<AnimalAdCreatePage onOpenDialog={openFeature} />}
+            />
+            <Route path={routes.myAds} element={<MyAdsPage onOpenDialog={openFeature} />} />
+            <Route path={routes.adEdit} element={<AdEditPage onOpenDialog={openFeature} />} />
+            <Route path="/anuncios/:id" element={<AdDetailPage onOpenDialog={openFeature} />} />
+            <Route path="/produtor/:id" element={<PublicProducerProfilePage />} />
+            <Route
+              path={routes.producers}
+              element={<ProducersPage onOpenDialog={openFeature} />}
+            />
+            <Route path={routes.chat} element={<NegotiationsPage onOpenDialog={openFeature} />} />
+            <Route
+              path="/negociacoes/:chatId"
+              element={<NegotiationsPage onOpenDialog={openFeature} />}
+            />
+            <Route
+              path="/negociacoes/anuncio/:anuncioId"
+              element={<NegotiationsPage onOpenDialog={openFeature} />}
+            />
+            <Route
+              path={routes.notifications}
+              element={<NotificationsPage onOpenDialog={openFeature} />}
+            />
+            <Route path={routes.cart} element={<CartPage onOpenDialog={openFeature} />} />
+            <Route path={routes.orders} element={<OrdersPage onOpenDialog={openFeature} />} />
+            <Route
+              path="/pedidos/:pedidoId/pagar"
+              element={<PaymentPage onOpenDialog={openFeature} />}
+            />
+            <Route
+              path={routes.passwordRecovery}
+              element={<ResetPasswordPage onOpenDialog={openFeature} />}
+            />
+            <Route
+              path={routes.guide}
+              element={
+                <DevelopmentPage
+                  title="Seu caminho pelo SafraDireta."
+                  description="Estamos preparando um guia para ajudar você a criar sua conta, explorar o mercado e dar os próximos passos."
+                  onOpenDialog={openFeature}
+                />
+              }
+            />
+            <Route
+              path="*"
+              element={
+                <DevelopmentPage
+                  title="Este caminho ainda não foi plantado."
+                  description="Não encontramos a página que você procurou. Volte ao início para continuar explorando o SafraDireta."
+                  onOpenDialog={openFeature}
+                  notFound
+                />
+              }
+            />
+          </Routes>
+        </Suspense>
       </main>
       {!isRegistrationPage && <Footer onOpenDialog={openFeature} />}
       {dialogFeature === "login" && <LoginDialog

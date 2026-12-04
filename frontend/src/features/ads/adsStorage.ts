@@ -2,6 +2,7 @@ import type { PublicReview, ReputationSummary } from "../reviews/reviews.types";
 import { getSession } from "../../context/session";
 import type { Session } from "../../context/session";
 import { criarNotificacao } from "../notifications/notificationsStorage";
+import { MOCK_API } from "../../dev/mockApi";
 
 function notificarFavoritadoresPorMudancaStatus(
   anuncioId: string,
@@ -468,16 +469,16 @@ export async function listarAnunciosMercado(
     const catalogo = await apiListarCatalogoPublico(apiFiltros);
     if (catalogo?.itens && Array.isArray(catalogo.itens)) {
       apiRespondeu = true;
-      const mapaLocais = new Map(carregarDoStorage().map((a) => [a.id, a]));
+      const mapaLocais = new Map((MOCK_API ? carregarDoStorage() : []).map((a) => [a.id, a]));
       apiItens = catalogo.itens.map((item) =>
         adaptarAnuncioDaApiParaFrontend(item, mapaLocais.get(String(item.id)))
       );
     }
   } catch (apiErr) {
-    console.warn("Aviso: consulta ao catálogo na API falhou, usando storage local:", apiErr);
+    console.warn("Aviso: consulta ao catálogo na API falhou:", apiErr);
   }
 
-  const anunciosLocais = carregarDoStorage();
+  const anunciosLocais = MOCK_API ? carregarDoStorage() : [];
   const apiIds = new Set(apiItens.map((a) => a.id));
   const locaisAtivos = anunciosLocais.filter((a) => a.status === "ATIVO" && !apiIds.has(a.id));
 
@@ -522,13 +523,14 @@ export async function listarAnunciosMercado(
 
 export async function listarMeusAnuncios(vendedorId: string, idsDosPedidos: string[] = []): Promise<MarketplaceAd[]> {
   const session = getSession();
-  const anuncios = carregarDoStorage();
+  const cacheLocal = carregarDoStorage();
+  const anuncios = MOCK_API ? carregarDoStorage() : [];
 
   if (session?.token && session.conta.id === vendedorId) {
     const token = session.token;
     const idsCandidatos = new Set([
       ...idsDosPedidos,
-      ...anuncios.filter((a) => a.vendedorId === vendedorId).map((a) => a.id),
+      ...cacheLocal.filter((a) => a.vendedorId === vendedorId).map((a) => a.id),
     ]);
     try {
       for (let pagina = 1; ; pagina += 1) {
@@ -588,7 +590,7 @@ export async function listarMeusAnuncios(vendedorId: string, idsDosPedidos: stri
 }
 
 export async function listarAnunciosPublicosProdutor(vendedorId: string): Promise<MarketplaceAd[]> {
-  const anuncios = carregarDoStorage();
+  const anuncios = MOCK_API ? carregarDoStorage() : [];
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vendedorId);
 
   let apiItens: MarketplaceAd[] = [];
@@ -610,7 +612,7 @@ export async function listarAnunciosPublicosProdutor(vendedorId: string): Promis
     }
   }
 
-  const locais = anuncios
+  const locais = (MOCK_API ? anuncios : [])
     .filter((a) => a.vendedorId === vendedorId && a.status === "ATIVO")
     .map((a) => hidratarAnuncioComPerfil(a));
 
@@ -1068,31 +1070,33 @@ export async function criarAnuncioAnimal(
     try {
       const payload = payloadAnimalParaBackend(input);
       const apiResp = await apiCriarAnuncioBackend(payload, session.token);
-      if (apiResp?.id) {
-        finalId = String(apiResp.id);
+      if (!apiResp?.id) throw new Error("O backend não retornou o ID do anúncio criado.");
+      finalId = String(apiResp.id);
 
-        if (input.fotos && input.fotos.length > 0) {
-          for (let i = 0; i < input.fotos.length; i++) {
-            const foto = input.fotos[i];
-            const blob = converterDataUrlParaBlob(foto);
-            if (blob) {
-              await apiUploadMidiaBackend(finalId, blob, `foto_${i + 1}.jpg`, session.token);
-            }
+      if (input.fotos && input.fotos.length > 0) {
+        for (let i = 0; i < input.fotos.length; i++) {
+          const foto = input.fotos[i];
+          const blob = converterDataUrlParaBlob(foto);
+          if (blob) {
+            await apiUploadMidiaBackend(finalId, blob, `foto_${i + 1}.jpg`, session.token);
           }
         }
+      }
 
-        if (input.video?.tipo === "UPLOAD" && input.video.fileBlob) {
-          await apiUploadMidiaBackend(
-            finalId,
-            input.video.fileBlob,
-            input.video.fileName || "video.mp4",
-            session.token
-          );
-        }
+      if (input.video?.tipo === "UPLOAD" && input.video.fileBlob) {
+        await apiUploadMidiaBackend(
+          finalId,
+          input.video.fileBlob,
+          input.video.fileName || "video.mp4",
+          session.token
+        );
       }
     } catch (apiErr) {
-      console.warn("Aviso: criação na API falhou, utilizando fallback local:", apiErr);
+      if (!MOCK_API) throw apiErr;
+      console.warn("Aviso: criação na API falhou, utilizando fallback local de desenvolvimento:", apiErr);
     }
+  } else if (!MOCK_API) {
+    throw new Error("Sua sessão não está conectada ao backend. Entre novamente antes de publicar.");
   }
 
   const fotos = input.fotos && input.fotos.length > 0 ? input.fotos : [defaultFarmImage];
@@ -1134,10 +1138,12 @@ export async function criarAnuncioAnimal(
     seloVerificado: true,
   };
 
-  const atualizados = [novoAnuncio, ...anuncios];
-  const salvou = salvarNoStorage(atualizados);
-  if (!salvou) {
-    throw new Error("Não foi possível persistir o anúncio no armazenamento local do navegador.");
+  if (MOCK_API) {
+    const atualizados = [novoAnuncio, ...anuncios];
+    const salvou = salvarNoStorage(atualizados);
+    if (!salvou) {
+      throw new Error("Não foi possível persistir o anúncio no armazenamento local do navegador.");
+    }
   }
 
   return hidratarAnuncioComPerfil(novoAnuncio);
@@ -1188,31 +1194,33 @@ export async function criarAnuncioGraos(
     try {
       const payload = payloadGraosParaBackend(input);
       const apiResp = await apiCriarAnuncioBackend(payload, session.token);
-      if (apiResp?.id) {
-        finalId = String(apiResp.id);
+      if (!apiResp?.id) throw new Error("O backend não retornou o ID do anúncio criado.");
+      finalId = String(apiResp.id);
 
-        if (input.fotos && input.fotos.length > 0) {
-          for (let i = 0; i < input.fotos.length; i++) {
-            const foto = input.fotos[i];
-            const blob = converterDataUrlParaBlob(foto);
-            if (blob) {
-              await apiUploadMidiaBackend(finalId, blob, `foto_${i + 1}.jpg`, session.token);
-            }
+      if (input.fotos && input.fotos.length > 0) {
+        for (let i = 0; i < input.fotos.length; i++) {
+          const foto = input.fotos[i];
+          const blob = converterDataUrlParaBlob(foto);
+          if (blob) {
+            await apiUploadMidiaBackend(finalId, blob, `foto_${i + 1}.jpg`, session.token);
           }
         }
+      }
 
-        if (input.video?.tipo === "UPLOAD" && input.video.fileBlob) {
-          await apiUploadMidiaBackend(
-            finalId,
-            input.video.fileBlob,
-            input.video.fileName || "video.mp4",
-            session.token
-          );
-        }
+      if (input.video?.tipo === "UPLOAD" && input.video.fileBlob) {
+        await apiUploadMidiaBackend(
+          finalId,
+          input.video.fileBlob,
+          input.video.fileName || "video.mp4",
+          session.token
+        );
       }
     } catch (apiErr) {
-      console.warn("Aviso: criação na API falhou, utilizando fallback local:", apiErr);
+      if (!MOCK_API) throw apiErr;
+      console.warn("Aviso: criação na API falhou, utilizando fallback local de desenvolvimento:", apiErr);
     }
+  } else if (!MOCK_API) {
+    throw new Error("Sua sessão não está conectada ao backend. Entre novamente antes de publicar.");
   }
 
   const fotos = input.fotos && input.fotos.length > 0 ? input.fotos : [harvestSunsetImage];
@@ -1260,10 +1268,12 @@ export async function criarAnuncioGraos(
     seloVerificado: true,
   };
 
-  const atualizados = [novoAnuncio, ...anuncios];
-  const salvou = salvarNoStorage(atualizados);
-  if (!salvou) {
-    throw new Error("Não foi possível persistir o anúncio no armazenamento local do navegador.");
+  if (MOCK_API) {
+    const atualizados = [novoAnuncio, ...anuncios];
+    const salvou = salvarNoStorage(atualizados);
+    if (!salvou) {
+      throw new Error("Não foi possível persistir o anúncio no armazenamento local do navegador.");
+    }
   }
 
   return hidratarAnuncioComPerfil(novoAnuncio);

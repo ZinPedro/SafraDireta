@@ -41,6 +41,7 @@ import {
   apiObterMinhaConversaNoAnuncio,
 } from "./chatApi";
 import type { ChatAttachment, ChatDraft, ChatRoom } from "./chat.types";
+import { MOCK_API } from "../../dev/mockApi";
 import "./chat.css";
 
 interface NegotiationsPageProps {
@@ -53,7 +54,7 @@ type PreviewModalState =
   | null;
 
 function mesclarSalasApiELocais(remotas: ChatRoom[], locais: ChatRoom[]): ChatRoom[] {
-  const apenasLocaisMock = locais.filter((c) => !UUID_REGEX.test(c.id));
+  const apenasLocaisMock = MOCK_API ? locais.filter((c) => !UUID_REGEX.test(c.id)) : [];
   return [...remotas, ...apenasLocaisMock].sort(
     (a, b) =>
       new Date(b.atualizadoEm || b.criadoEm).getTime() -

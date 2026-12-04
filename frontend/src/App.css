@@ -436,4 +436,11 @@
   height: 0.68rem;
   stroke-width: 2.6;
 }
+.route-loading {
+  display: grid;
+  min-height: 45vh;
+  place-items: center;
+  padding: 2rem;
+  color: var(--color-text-secondary);
+}
 

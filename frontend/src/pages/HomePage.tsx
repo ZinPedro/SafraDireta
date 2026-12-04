@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import heroImage from "../assets/images/harvest-sunset.jpeg";
 import sellerImage from "../assets/images/farm-landscape.jpeg";
+import cattleImage from "../assets/images/categories/cattle.jpg";
+import cornImage from "../assets/images/categories/corn.jpg";
+import soyImage from "../assets/images/categories/soy.jpg";
+import coffeeImage from "../assets/images/categories/coffee.jpg";
 import { Icon } from "../components/Icon";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import {
-  CategoryPlaceholder,
   OfferPlaceholder,
   ProducerPlaceholder,
 } from "../components/PlaceholderCards";
-import { guideSteps, routes } from "../data/site";
+import { guideSteps, homeFeaturedCategories, otherMarketCategories, routes } from "../data/site";
 import type { OpenDevelopmentDialog } from "../data/site";
 import { useAuth } from "../context/authContext";
 import { Avatar } from "../components/Avatar";
@@ -18,6 +21,13 @@ import type { PublicProducerListItem } from "../features/ads/adsStorage";
 import { obterTagsAnuncio } from "../features/ads/ads.types";
 import type { MarketplaceAd } from "../features/ads/ads.types";
 import "./HomePage.css";
+
+const categoryImages = {
+  cattle: cattleImage,
+  corn: cornImage,
+  soy: soyImage,
+  coffee: coffeeImage,
+};
 
 export function HomePage({
   onOpenDialog,
@@ -112,13 +122,57 @@ export function HomePage({
             </p>
           </div>
           <div className="category-grid">
-            {[1, 2, 3, 4].map((index) => (
-              <CategoryPlaceholder key={index} index={index} />
+            {homeFeaturedCategories.map((category, index) => (
+              <Link
+                key={category.id}
+                className="category-card"
+                to={category.href}
+                aria-label={`Ver ofertas de ${category.name}: ${category.description}`}
+              >
+                <img
+                  className="category-card__image"
+                  src={categoryImages[category.image]}
+                  alt=""
+                  loading="lazy"
+                  width="640"
+                  height="480"
+                />
+                <span className="category-card__overlay" aria-hidden="true" />
+                <span className="category-card__number" aria-hidden="true">
+                  0{index + 1}
+                </span>
+                <span className="category-card__content">
+                  <span className="category-card__label">{category.eyebrow}</span>
+                  <span className="category-card__title">{category.name}</span>
+                  <span className="category-card__description">{category.description}</span>
+                  <span className="category-card__explore">
+                    Explorar categoria <Icon name="arrow" />
+                  </span>
+                </span>
+              </Link>
             ))}
           </div>
-          <p className="section-note">
-            Espaços reservados para os futuros destaques do mercado.
-          </p>
+          <div className="category-discovery" aria-labelledby="other-categories-title">
+            <div className="category-discovery__intro">
+              <p className="eyebrow">Amplie sua busca</p>
+              <h3 id="other-categories-title">Outras categorias</h3>
+              <p>Explore mais culturas disponíveis no mercado.</p>
+            </div>
+            <div className="category-discovery__actions">
+              <div className="category-discovery__badges" aria-label="Outras culturas">
+                {otherMarketCategories.map((category) => (
+                  <Link className="category-badge" key={category.name} to={category.href}>
+                    {category.name}
+                    <Icon name="arrow" />
+                  </Link>
+                ))}
+              </div>
+              <Link className="button button--outline category-discovery__cta" to={routes.market}>
+                Ver Todas as Categorias no Mercado
+                <Icon name="arrow" />
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 

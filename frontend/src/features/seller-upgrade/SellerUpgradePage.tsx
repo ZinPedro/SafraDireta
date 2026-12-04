@@ -7,14 +7,12 @@ import { Icon } from "../../components/Icon";
 import { routes } from "../../data/site";
 import type { OpenDevelopmentDialog } from "../../data/site";
 import { useAuth } from "../../context/authContext";
-import { getSession } from "../../context/session";
 import { loadUserProfile } from "../profile/profile";
 import {
   ACCEPTED_FILE_TYPES, defaultUpgradeToSeller, formatCpf, formatFileSize, initialSellerValues,
   sellerCategories, toSellerUpgradeData, ufs, validateFile, validateSellerUpgrade,
 } from "./sellerUpgrade";
 import type { SellerCategory, SellerUpgradeValues, UpgradeToSeller } from "./sellerUpgrade";
-import { salvarDocumentosProdutorNoIndexedDB } from "./producerDocsStorage";
 import "../registration/RegistrationPage.css";
 import "../corporate-registration/CorporateRegistrationPage.css";
 import "./SellerUpgradePage.css";
@@ -60,54 +58,10 @@ export function SellerUpgradePage({
   const isAlreadyHabilitado = session?.vendedorEstado === "HABILITADO";
   const isAlreadyPending = session?.vendedorEstado === "PENDENTE";
 
-  const [lockedCpf, setLockedCpf] = useState<string>(() => {
-    const s = getSession();
-    if (s) {
-      try {
-        const raw = localStorage.getItem(`safradireta_mock_profile:${s.conta.id}`);
-        if (raw) {
-          const stored = JSON.parse(raw);
-          const rawCpf = stored.account?.cpfCnpj || "";
-          return rawCpf ? formatCpf(rawCpf) : "";
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return "";
-  });
-
-  const [values, setValues] = useState<SellerUpgradeValues>(() => {
-    const s = getSession();
-    if (s) {
-      try {
-        const raw = localStorage.getItem(`safradireta_mock_profile:${s.conta.id}`);
-        if (raw) {
-          const stored = JSON.parse(raw);
-          const rawCpf = stored.account?.cpfCnpj || "";
-          const cpf = rawCpf ? formatCpf(rawCpf) : "";
-          const city = stored.address?.cidade ?? "";
-          const state = stored.address?.uf ?? "";
-          return {
-            ...initialSellerValues,
-            cpf,
-            city,
-            state,
-          };
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return initialSellerValues;
-  });
+  const [lockedCpf, setLockedCpf] = useState("");
+  const [values, setValues] = useState<SellerUpgradeValues>(initialSellerValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<Record<DocKey, FileMeta | null>>({ cpfFrontDoc: null, cpfBackDoc: null, carDoc: null });
-  const [realFiles, setRealFiles] = useState<{
-    cpfFrontDoc: File | null;
-    cpfBackDoc: File | null;
-    carDoc: File | null;
-  }>({ cpfFrontDoc: null, cpfBackDoc: null, carDoc: null });
   const [fileMessages, setFileMessages] = useState<Record<DocKey, string>>({ cpfFrontDoc: "", cpfBackDoc: "", carDoc: "" });
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -169,13 +123,11 @@ export function SellerUpgradePage({
     if (problem) return;
 
     setFiles((c) => ({ ...c, [key]: { name: file.name, size: file.size } }));
-    setRealFiles((c) => ({ ...c, [key]: file }));
     clearError(key);
   }
 
   function removeFile(key: DocKey) {
     setFiles((c) => ({ ...c, [key]: null }));
-    setRealFiles((c) => ({ ...c, [key]: null }));
   }
 
   function focusFirstError(next: Record<string, string>) {
@@ -206,13 +158,6 @@ export function SellerUpgradePage({
     try {
       const result = await onUpgrade(toSellerUpgradeData(valuesToValidate, files.cpfFrontDoc?.name, files.cpfBackDoc?.name, files.carDoc?.name));
       if (result.ok) {
-        if (session?.conta.id && (realFiles.cpfFrontDoc || realFiles.cpfBackDoc || realFiles.carDoc)) {
-          salvarDocumentosProdutorNoIndexedDB(session.conta.id, {
-            rgFrente: realFiles.cpfFrontDoc || undefined,
-            rgVerso: realFiles.cpfBackDoc || undefined,
-            car: realFiles.carDoc || undefined,
-          }).catch(() => {});
-        }
         setVendedorEstado(result.status === "habilitado" ? "HABILITADO" : "PENDENTE");
         setDoneState(result.status);
         setProtocol(result.protocol);

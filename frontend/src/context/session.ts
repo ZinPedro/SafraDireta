@@ -78,25 +78,13 @@ function sanitizeContaForStorage(conta: SessionConta): SessionConta {
   return copy;
 }
 
-function isBuyerOnlyAccount(conta?: Partial<SessionConta> | null): boolean {
-  if (!conta) return false;
-  return (
-    conta.id === "a7f57e8e-d032-4107-963c-2de3a078fe13" ||
-    conta.email?.toLowerCase() === "pedro.h.c.zin@gmail.com"
-  );
-}
-
 function read(): Session | null {
   try {
     const token = localStorage.getItem(TOKEN_KEY);
     const conta = localStorage.getItem(CONTA_KEY);
     if (!token || !conta) return null;
     const parsed = JSON.parse(conta) as SessionConta;
-    let estado = localStorage.getItem(VENDEDOR_KEY) as VendedorEstado;
-    if (isBuyerOnlyAccount(parsed)) {
-      estado = null;
-      localStorage.removeItem(VENDEDOR_KEY);
-    }
+    const estado = localStorage.getItem(VENDEDOR_KEY) as VendedorEstado;
     try {
       localStorage.removeItem(AVATAR_KEY);
     } catch {
@@ -155,7 +143,7 @@ export function saveSession(
   vendedorEstado: VendedorEstado = null,
   avatarUrl?: string
 ) {
-  const effectiveEstado: VendedorEstado = isBuyerOnlyAccount(conta) ? null : vendedorEstado;
+  const effectiveEstado = vendedorEstado;
   let localSaved: string | null = null;
   const userAvatarKey = conta?.id ? `${AVATAR_KEY}_${conta.id}` : null;
   try {
@@ -193,7 +181,7 @@ export function updateSession(
   if (!current) return;
   const mergedConta = { ...current.conta, ...patch.conta };
   const rawEstado = patch.vendedorEstado !== undefined ? patch.vendedorEstado : current.vendedorEstado;
-  const effectiveEstado: VendedorEstado = isBuyerOnlyAccount(mergedConta) ? null : rawEstado;
+  const effectiveEstado = rawEstado;
   const next: Session = {
     ...current,
     vendedorEstado: effectiveEstado,

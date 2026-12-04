@@ -955,7 +955,7 @@ export async function listarTodosProdutoresPublicos(): Promise<PublicProducerLis
 
   // 1. Produtores do adminStorage que estão HABILITADO
   produtoresAdmin.forEach((p) => {
-    if (p.estado === "HABILITADO" && !BUYER_ONLY_ACCOUNT_IDS.has(p.id) && p.email?.toLowerCase() !== "pedro.h.c.zin@gmail.com") {
+    if (p.estado === "HABILITADO" && !BUYER_ONLY_ACCOUNT_IDS.has(p.id)) {
       idsProdutores.add(p.id);
     }
   });

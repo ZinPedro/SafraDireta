@@ -3,11 +3,6 @@ import type { FormEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { saveSession } from "../../context/session";
 import { loadUserProfile } from "../profile/profile";
-import {
-  listarEmpresasAdmin,
-  obterStatusGovernancaProdutor,
-  removerProdutorDaGovernanca,
-} from "../admin/adminStorage";
 
 type LoginFormProps = {
   onPreview: () => void;
@@ -70,36 +65,7 @@ export function LoginForm({ onPreview, onRecovery, onRegister, authenticationErr
       if (response.ok) {
         const data = await response.json();
         if (data.token) {
-          let estadoVendedor = data.vendedor?.estado ?? null;
-          try {
-            if (data.conta?.id) {
-              if (data.conta.tipo === "PF" && !estadoVendedor) {
-                removerProdutorDaGovernanca(data.conta.id);
-              } else {
-                const statusGov = obterStatusGovernancaProdutor(data.conta.id);
-                if (statusGov?.estado === "BANIDO") {
-                  estadoVendedor = "BANIDO";
-                } else if (statusGov?.estado === "SUSPENSO") {
-                  estadoVendedor = "SUSPENSO";
-                } else if (data.conta.tipo === "PJ") {
-                  const pjEmpresas = listarEmpresasAdmin();
-                  const pjAprovada = pjEmpresas.find(
-                    (e) =>
-                      (e.id === data.conta.id ||
-                        (e.cnpj &&
-                          data.conta.cpf_cnpj &&
-                          e.cnpj.replace(/\D/g, "") === data.conta.cpf_cnpj.replace(/\D/g, ""))) &&
-                      e.estado === "APROVADA"
-                  );
-                  if (pjAprovada || statusGov?.estado === "HABILITADO") {
-                    estadoVendedor = "HABILITADO";
-                  }
-                }
-              }
-            }
-          } catch {
-            /* fallback seguro */
-          }
+          const estadoVendedor = data.vendedor?.estado ?? null;
           saveSession(
             data.token,
             data.conta,

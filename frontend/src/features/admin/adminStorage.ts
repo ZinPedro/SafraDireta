@@ -340,10 +340,8 @@ interface KnownAccountInfo {
   };
 }
 
-// Contas pessoais estritamente compradoras (mesmo que a pessoa física seja representante legal de uma PJ)
-export const BUYER_ONLY_ACCOUNT_IDS = new Set<string>([
-  "a7f57e8e-d032-4107-963c-2de3a078fe13", // Pedro Henrique Coan Zin (Comprador PF)
-]);
+// Reservado a contas explicitamente bloqueadas para venda no modo de demonstração.
+export const BUYER_ONLY_ACCOUNT_IDS = new Set<string>();
 
 export const KNOWN_REAL_ACCOUNTS: KnownAccountInfo[] = [
   {
@@ -378,15 +376,6 @@ export const KNOWN_REAL_ACCOUNTS: KnownAccountInfo[] = [
     cidade: "Balneario Camboriu",
     uf: "SC",
     estadoVendedor: "HABILITADO",
-  },
-  {
-    id: "a7f57e8e-d032-4107-963c-2de3a078fe13",
-    nome: "Pedro Henrique Coan Zin",
-    email: "pedro.h.c.zin@gmail.com",
-    tipo: "PF",
-    cpfCnpj: "15875046937",
-    cidade: "Indaiatuba",
-    uf: "SP",
   },
   {
     id: "19bcad31-bb73-4d69-82ef-7c70a71d87a8",
@@ -1642,7 +1631,6 @@ export function listarProdutoresAdmin(): ProducerGovernanceRecord[] {
       if (Array.isArray(parsed)) {
         const filtrada = parsed.filter((p) => {
           if (FAKE_PRODUCER_IDS.has(p.id) || BUYER_ONLY_ACCOUNT_IDS.has(p.id)) return false;
-          if (p.email?.toLowerCase() === "pedro.h.c.zin@gmail.com") return false;
           return true;
         });
         if (filtrada.length !== parsed.length) {
@@ -1735,8 +1723,6 @@ export function listarProdutoresAdmin(): ProducerGovernanceRecord[] {
   // 1. Sincroniza qualquer perfil habilitado como vendedor no armazenamento local
   for (const [userId, profile] of perfis.entries()) {
     if (BUYER_ONLY_ACCOUNT_IDS.has(userId)) continue;
-    if (profile.account?.email?.toLowerCase() === "pedro.h.c.zin@gmail.com") continue;
-
     const isSeller = Boolean(
       profile.seller?.isHabilitado ||
       profile.seller?.farmName ||
@@ -1825,7 +1811,6 @@ export function listarProdutoresAdmin(): ProducerGovernanceRecord[] {
     session &&
     session.conta.tipo !== "ADMIN" &&
     !BUYER_ONLY_ACCOUNT_IDS.has(session.conta.id) &&
-    session.conta.email?.toLowerCase() !== "pedro.h.c.zin@gmail.com" &&
     (session.vendedorEstado === "HABILITADO" ||
       session.vendedorEstado === "SUSPENSO" ||
       session.vendedorEstado === "BANIDO")
@@ -2023,7 +2008,7 @@ export function registrarProdutorParaGovernanca(dados: {
     car?: ProducerDocMetadata;
   };
 }): void {
-  if (BUYER_ONLY_ACCOUNT_IDS.has(dados.id) || dados.email?.toLowerCase() === "pedro.h.c.zin@gmail.com") {
+  if (BUYER_ONLY_ACCOUNT_IDS.has(dados.id)) {
     return;
   }
   const lista = listarProdutoresAdmin();
@@ -3451,4 +3436,3 @@ export async function alterarSeloVerificadoEmpresaAdminAsync(
     syncedBackend: true,
   };
 }
-

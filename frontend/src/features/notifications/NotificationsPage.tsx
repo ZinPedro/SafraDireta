@@ -123,7 +123,8 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
 
   function handleOpenNotification(notif: AppNotification) {
     if (userId) {
-      void marcarComoLidaAsync(notif.id, userId, session?.token);
+      void marcarComoLidaAsync(notif.id, userId, session?.token)
+        .catch((error) => window.alert(error.message));
     }
     navigate(notif.linkDestino);
   }
@@ -150,7 +151,8 @@ export function NotificationsPage({ onOpenDialog }: NotificationsPageProps) {
             <button
               type="button"
               className="button button--outline button--small"
-              onClick={() => userId && void marcarTodasComoLidasAsync(userId, session?.token)}
+              onClick={() => userId && void marcarTodasComoLidasAsync(userId, session?.token)
+                .catch((error) => window.alert(error.message))}
             >
               <Icon name="check" />
               <span>Marcar todas como lidas</span>

@@ -11,9 +11,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const token = session?.token;
   useEffect(() => {
     if (!token) return;
-    // Sessão administrativa local do backoffice não deve ser validada contra /api/auth/me
-    if (session?.conta?.tipo === "ADMIN" || token.startsWith("admin-")) return;
-
     const controller = new AbortController();
     fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(async (response) => {
@@ -23,12 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const data = await response.json();
         if (getSession()?.token !== token) return;
 
-        const avatarUrl =
-          data.conta?.avatar_url ||
-          data.conta?.avatarUrl ||
-          (data.conta?.id ? localStorage.getItem(`safradireta_avatar_${data.conta.id}`) : null) ||
-          getSession()?.avatarUrl ||
-          undefined;
+        const avatarUrl = data.conta?.avatar_url || data.conta?.avatarUrl || undefined;
         updateSession({
           conta: data.conta,
           vendedorEstado: data.vendedor?.estado ?? null,

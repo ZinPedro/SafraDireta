@@ -122,7 +122,11 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
             LEFT JOIN safradireta.localizacao_anuncio l ON l.anuncio_id = a.id
             LEFT JOIN safradireta.lote_animal la ON la.anuncio_id = a.id
             LEFT JOIN safradireta.lote_agricola lg ON lg.anuncio_id = a.id
-            LEFT JOIN safradireta.midia_anuncio m ON m.anuncio_id = a.id AND m.capa"""
+            LEFT JOIN safradireta.midia_anuncio m ON m.anuncio_id = a.id AND m.capa
+            JOIN safradireta.conta vc ON vc.id = a.vendedor_id
+            LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = vc.id
+            LEFT JOIN safradireta.empresa e ON e.conta_id = vc.id
+            LEFT JOIN safradireta.habilitacao_vendedor hv ON hv.conta_id = vc.id"""
     cte, cte_params, juncao_dist = "", [], ""
     if origem:
         # Candidatos ja autorizados pelos filtros publicos acima; o banco calcula os km.
@@ -170,9 +174,16 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         clausula_ordem = _ORDEM_MAP.get(ordem_chave, _ORDEM_MAP["recentes"])
 
     linhas = conn.execute(
-        f"""{cte}SELECT a.id, a.titulo, a.descricao, a.preco_lote, a.peso_total_kg, a.modo_preco, a.publicado_em,
+        f"""{cte}SELECT a.id, a.titulo, a.descricao, a.preco_lote, a.peso_total_kg, a.modo_preco,
+                   a.criado_em, a.publicado_em,
                    p.nome AS produto, c.nome AS categoria_nome, l.municipio_publico, l.uf_publica, l.regiao_publica,
-                   la.quantidade_animais, lg.cultura, lg.quantidade AS sacas, m.id AS capa_id,
+                   a.vendedor_id, la.quantidade_animais, la.especie, la.raca, la.raca_personalizada,
+                   la.finalidade, la.idade_media_meses, la.peso_medio_kg,
+                   lg.cultura, lg.subtipo, lg.subtipo_personalizado, lg.safra, lg.embalagem,
+                   lg.umidade_percentual, lg.laudo_tecnico, lg.quantidade AS sacas, m.id AS capa_id,
+                   COALESCE(pf.nome, e.nome_fantasia, e.razao_social, vc.nome_publico) AS vendedor_nome,
+                   COALESCE(pf.avatar_url, e.logo_url) AS vendedor_avatar,
+                   hv.nome_propriedade,
                    {"d.km" if origem else "NULL::integer"} AS distancia_km,
                    {selo_vigente_sql("a.vendedor_id")} AS selo_verificado
             {de} ORDER BY {clausula_ordem} LIMIT %s OFFSET %s""",
@@ -185,6 +196,8 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
         qtd = r["quantidade_animais"] if animal else (int(r["sacas"]) if r["sacas"] is not None else None)
         item = {
             "id": str(r["id"]),
+            "vendedor": {"id": str(r["vendedor_id"]), "nome": r["vendedor_nome"],
+                          "avatarUrl": r["vendedor_avatar"], "nomePropriedade": r["nome_propriedade"]},
             "titulo": r["titulo"],
             "descricao": r["descricao"],
             "categoria": r["categoria_nome"] or ("ANIMAL" if animal else "GRAOS"),
@@ -197,13 +210,23 @@ def listar_catalogo(conn: Connection, f: dict) -> dict:
             "pesoTotalKg": float(r["peso_total_kg"]) if r["peso_total_kg"] is not None else None,
             "pricingMode": r["modo_preco"],
             "hasVerifiedBadge": r["selo_verificado"],
+            "estadoComercial": "ATIVO",
+            "criadoEm": r["criado_em"],
             "publicadoEm": r["publicado_em"],
             "capa": None if r["capa_id"] is None else {"id": str(r["capa_id"]), "url": _url_midia(r["capa_id"])},
         }
         if animal:
-            item.update({"quantidadeCabecas": qtd, "precoPorCabeca": _por_unidade(r["preco_lote"], qtd) if qtd else None})
+            item.update({"quantidadeCabecas": qtd, "especie": r["especie"], "raca": r["raca"],
+                         "racaPersonalizada": r["raca_personalizada"],
+                         "finalidade": r["finalidade"], "idadeMeses": r["idade_media_meses"],
+                         "pesoMedioKg": float(r["peso_medio_kg"]) if r["peso_medio_kg"] is not None else None,
+                         "precoPorCabeca": _por_unidade(r["preco_lote"], qtd) if qtd else None})
         elif qtd is not None:
-            item.update({"cultura": r["cultura"], "quantidadeSacas": qtd,
+            item.update({"cultura": r["cultura"], "subtipo": r["subtipo"],
+                         "subtipoPersonalizado": r["subtipo_personalizado"],
+                         "safra": r["safra"], "embalagem": r["embalagem"],
+                         "umidadePercentual": float(r["umidade_percentual"]) if r["umidade_percentual"] is not None else None,
+                         "laudoTecnico": r["laudo_tecnico"], "quantidadeSacas": qtd,
                          "precoPorSaca": _por_unidade(r["preco_lote"], qtd)})
         if origem:
             item["distanciaKm"] = r["distancia_km"]  # None quando o municipio do lote nao esta na base

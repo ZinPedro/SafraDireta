@@ -1,4 +1,5 @@
 import type { PublicReview } from "../reviews/reviews.types";
+import { MOCK_API } from "../../dev/mockApi";
 import type {
   AdStatus,
   AnimalLotAd,
@@ -427,24 +428,25 @@ export function adaptarAnuncioDaApiParaFrontend(
   fallbackLocal?: MarketplaceAd
 ): MarketplaceAd {
   const adId = String(apiAd.id || "");
-  const knownMeta = KNOWN_AD_METADATA[adId];
+  const local = MOCK_API ? fallbackLocal : undefined;
+  const knownMeta = MOCK_API ? KNOWN_AD_METADATA[adId] : undefined;
 
   const resolvedVendedorId = String(
-    apiAd.vendedorId || apiAd.vendedor?.id || fallbackLocal?.vendedorId || knownMeta?.vendedorId || ""
+    apiAd.vendedorId || apiAd.vendedor?.id || local?.vendedorId || knownMeta?.vendedorId || ""
   );
   const resolvedVendedorNome =
     apiAd.vendedor?.nome ||
-    fallbackLocal?.vendedorNome ||
+    local?.vendedorNome ||
     knownMeta?.vendedorNome ||
     "Produtor Rural";
   const resolvedVendedorAvatar =
-    apiAd.vendedor?.avatarUrl || fallbackLocal?.vendedorAvatar;
+    apiAd.vendedor?.avatarUrl || local?.vendedorAvatar;
   const resolvedFarmName =
     apiAd.farmName ||
     apiAd.vendedor?.farmName ||
     apiAd.vendedor?.nomePropriedade ||
     apiAd.nomePropriedade ||
-    fallbackLocal?.farmName ||
+    local?.farmName ||
     knownMeta?.farmName ||
     "Fazenda";
   const resolvedHasVerifiedBadge = Boolean(
@@ -452,7 +454,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       apiAd.vendedor?.hasVerifiedBadge ??
       apiAd.vendedor?.seloVerificado ??
       apiAd.seloVerificado ??
-      fallbackLocal?.hasVerifiedBadge
+      local?.hasVerifiedBadge
   );
 
   const isAnimal = apiAd.categoria === "ANIMAL" || Boolean(apiAd.quantidadeCabecas);
@@ -465,7 +467,7 @@ export function adaptarAnuncioDaApiParaFrontend(
   const capaUrl =
     apiAd.capa?.url ||
     (capaMidia ? capaMidia.url || `/api/midias/${capaMidia.id}` : undefined) ||
-    fallbackLocal?.imagemUrl ||
+    local?.imagemUrl ||
     (isAnimal ? defaultFarmImage : harvestSunsetImage);
 
   const statusMap: Record<string, AdStatus> = {
@@ -477,37 +479,37 @@ export function adaptarAnuncioDaApiParaFrontend(
   };
 
   const isFallbackEncerrado =
-    fallbackLocal?.status === "VENDIDO" || fallbackLocal?.status === "CANCELADO";
+    local?.status === "VENDIDO" || local?.status === "CANCELADO";
 
   const status: AdStatus = isFallbackEncerrado
-    ? fallbackLocal.status
+    ? local.status
     : statusMap[apiAd.estadoComercial] || "ATIVO";
 
   const encerradoEm = isFallbackEncerrado
-    ? fallbackLocal?.encerradoEm || apiAd.encerradoEm
-    : apiAd.encerradoEm || fallbackLocal?.encerradoEm;
+    ? local?.encerradoEm || apiAd.encerradoEm
+    : apiAd.encerradoEm || local?.encerradoEm;
 
   const motivoEncerramento = isFallbackEncerrado
-    ? fallbackLocal?.motivoEncerramento || apiAd.motivoEncerramento
-    : apiAd.motivoEncerramento || fallbackLocal?.motivoEncerramento;
+    ? local?.motivoEncerramento || apiAd.motivoEncerramento
+    : apiAd.motivoEncerramento || local?.motivoEncerramento;
 
   const observacoesEncerramento = isFallbackEncerrado
-    ? fallbackLocal?.observacoesEncerramento || apiAd.observacoesEncerramento
-    : apiAd.observacoesEncerramento || fallbackLocal?.observacoesEncerramento;
+    ? local?.observacoesEncerramento || apiAd.observacoesEncerramento
+    : apiAd.observacoesEncerramento || local?.observacoesEncerramento;
 
   const resolvedDistanciaKm =
     typeof apiAd.distanciaKm === "number"
       ? apiAd.distanciaKm
       : apiAd.distanciaKm === null
       ? null
-      : fallbackLocal?.distanciaKm;
+      : local?.distanciaKm;
 
   if (isAnimal) {
     const rawRacaApi = apiAd.raca ? (BREED_BACK_TO_FRONT[apiAd.raca] || apiAd.raca) : undefined;
-    const localRaca = fallbackLocal?.categoria === "ANIMAL" ? fallbackLocal.raca : undefined;
-    const cached = obterRacaDeCache(adId);
+    const localRaca = local?.categoria === "ANIMAL" ? local.raca : undefined;
+    const cached = MOCK_API ? obterRacaDeCache(adId) : undefined;
     const knownRaca = knownMeta?.raca;
-    const inferred = inferirRacaDeTexto(`${apiAd.titulo || ""} ${apiAd.descricao || ""} ${apiAd.produto || ""}`);
+    const inferred = MOCK_API ? inferirRacaDeTexto(`${apiAd.titulo || ""} ${apiAd.descricao || ""} ${apiAd.produto || ""}`) : undefined;
 
     let raca =
       rawRacaApi ||
@@ -515,11 +517,11 @@ export function adaptarAnuncioDaApiParaFrontend(
       cached?.raca ||
       knownRaca ||
       inferred?.raca ||
-      "Nelore";
+      "Não informada";
 
     let racaPersonalizada =
       apiAd.racaPersonalizada ||
-      (fallbackLocal?.categoria === "ANIMAL" ? (fallbackLocal as any).racaPersonalizada : undefined) ||
+      (local?.categoria === "ANIMAL" ? (local as any).racaPersonalizada : undefined) ||
       cached?.racaPersonalizada ||
       knownMeta?.racaPersonalizada ||
       inferred?.racaPersonalizada;
@@ -528,7 +530,7 @@ export function adaptarAnuncioDaApiParaFrontend(
       raca = racaPersonalizada;
     }
 
-    if (adId && raca) {
+    if (MOCK_API && adId && raca) {
       salvarRacaEmCache(adId, raca, racaPersonalizada);
     }
 
@@ -564,11 +566,11 @@ export function adaptarAnuncioDaApiParaFrontend(
       precoPorArroba,
       cidade: apiAd.cidade || "",
       uf: apiAd.uf || "",
-      regiaoAproximada: apiAd.regiaoAproximada || fallbackLocal?.regiaoAproximada,
+      regiaoAproximada: apiAd.regiaoAproximada || local?.regiaoAproximada,
       ...(resolvedDistanciaKm !== undefined ? { distanciaKm: resolvedDistanciaKm } : {}),
-      fotos: fotosUrls.length > 0 ? fotosUrls : fallbackLocal?.fotos,
-      video: fallbackLocal?.video,
-      documentos: fallbackLocal?.documentos,
+      fotos: fotosUrls.length > 0 ? fotosUrls : local?.fotos,
+      video: local?.video,
+      documentos: local?.documentos,
       imagemUrl: capaUrl,
       criadoEm: apiAd.criadoEm || apiAd.publicadoEm || new Date().toISOString(),
       atualizadoEm: apiAd.atualizadoEm,
@@ -627,11 +629,11 @@ export function adaptarAnuncioDaApiParaFrontend(
       precoPorTonelada,
       cidade: apiAd.cidade || "",
       uf: apiAd.uf || "",
-      regiaoAproximada: apiAd.regiaoAproximada || fallbackLocal?.regiaoAproximada,
+      regiaoAproximada: apiAd.regiaoAproximada || local?.regiaoAproximada,
       ...(resolvedDistanciaKm !== undefined ? { distanciaKm: resolvedDistanciaKm } : {}),
-      fotos: fotosUrls.length > 0 ? fotosUrls : fallbackLocal?.fotos,
-      video: fallbackLocal?.video,
-      documentos: fallbackLocal?.documentos,
+      fotos: fotosUrls.length > 0 ? fotosUrls : local?.fotos,
+      video: local?.video,
+      documentos: local?.documentos,
       imagemUrl: capaUrl,
       criadoEm: apiAd.criadoEm || apiAd.publicadoEm || new Date().toISOString(),
       atualizadoEm: apiAd.atualizadoEm,
@@ -690,7 +692,7 @@ export async function apiUploadMidiaBackend(
 
   if (!resp.ok) {
     const errorBody = await resp.json().catch(() => null);
-    console.warn("Falha no upload de mídia na API:", errorBody);
+    throw new Error(errorBody?.erro?.mensagem || `Falha no upload de mídia (HTTP ${resp.status})`);
   }
 }
 
@@ -718,7 +720,11 @@ export async function apiListarCatalogoPublico(
   if (!resp.ok) {
     throw new Error(`Falha ao consultar catálogo de anúncios (HTTP ${resp.status})`);
   }
-  return resp.json();
+  const body = await resp.json();
+  if (!Array.isArray(body?.itens) || typeof body.total !== "number") {
+    throw new Error("Resposta inválida do catálogo de anúncios.");
+  }
+  return body;
 }
 
 export async function apiObterAnuncioPublico(anuncioId: string): Promise<Record<string, any>> {
@@ -736,9 +742,25 @@ export async function apiObterAnuncioDono(anuncioId: string, token: string): Pro
     },
   });
   if (!resp.ok) {
-    throw new Error(`Anúncio não encontrado na API do vendedor (HTTP ${resp.status})`);
+    const error = new Error(`Falha ao consultar anúncio do vendedor (HTTP ${resp.status})`);
+    Object.assign(error, { status: resp.status });
+    throw error;
   }
   return resp.json();
+}
+
+export async function apiListarAnunciosDono(token: string): Promise<Record<string, any>[]> {
+  const resp = await fetch("/api/vendedor/anuncios", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) {
+    throw new Error(`Falha ao listar seus anúncios (HTTP ${resp.status})`);
+  }
+  const body = await resp.json();
+  if (!Array.isArray(body?.itens)) {
+    throw new Error("Resposta inválida ao listar seus anúncios.");
+  }
+  return body.itens;
 }
 
 export async function apiPausarAnuncioBackend(anuncioId: string, token: string): Promise<void> {
@@ -1182,5 +1204,3 @@ export async function apiObterMinhaDenunciaAnuncio(
   }
   return resp.json();
 }
-
-

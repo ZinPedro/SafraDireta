@@ -90,9 +90,7 @@ function read(): Session | null {
     } catch {
       /* ignore */
     }
-    const userAvatarKey = parsed.id ? `${AVATAR_KEY}_${parsed.id}` : null;
     const avatar =
-      (userAvatarKey ? localStorage.getItem(userAvatarKey) : null) ??
       parsed.avatar_url ??
       parsed.avatarUrl ??
       undefined;
@@ -144,14 +142,8 @@ export function saveSession(
   avatarUrl?: string
 ) {
   const effectiveEstado = vendedorEstado;
-  let localSaved: string | null = null;
   const userAvatarKey = conta?.id ? `${AVATAR_KEY}_${conta.id}` : null;
-  try {
-    localSaved = userAvatarKey ? localStorage.getItem(userAvatarKey) : null;
-  } catch {
-    localSaved = null;
-  }
-  const finalAvatar = avatarUrl ?? (conta?.avatar_url || conta?.avatarUrl || localSaved || undefined);
+  const finalAvatar = avatarUrl ?? (conta?.avatar_url || conta?.avatarUrl || undefined);
 
   try {
     // Remove a chave global redundante para economizar espaço no localStorage
@@ -163,11 +155,7 @@ export function saveSession(
     } else {
       localStorage.removeItem(VENDEDOR_KEY);
     }
-    if (finalAvatar && userAvatarKey) {
-      if (finalAvatar !== localSaved) {
-        safeSetItem(userAvatarKey, finalAvatar);
-      }
-    }
+    if (userAvatarKey) localStorage.removeItem(userAvatarKey);
   } catch {
     /* garante que emit seja chamado mesmo se o storage estiver bloqueado ou cheio */
   }

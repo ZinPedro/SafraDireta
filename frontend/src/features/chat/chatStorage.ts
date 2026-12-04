@@ -1,6 +1,7 @@
 import type { MarketplaceAd } from "../ads/ads.types";
 import type { ChatAttachment, ChatMessage, ChatRoom } from "./chat.types";
 import { criarNotificacao } from "../notifications/notificationsStorage";
+import { MOCK_API } from "../../dev/mockApi";
 
 export const CHATS_STORAGE_KEY = "safradireta_chats";
 
@@ -260,6 +261,7 @@ function resumirMensagemChat(texto: string, anexos?: ChatAttachment[]): string {
 }
 
 export function obterChatsArmazenados(): ChatRoom[] {
+  if (!MOCK_API) return [];
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(CHATS_STORAGE_KEY);
@@ -273,6 +275,7 @@ export function obterChatsArmazenados(): ChatRoom[] {
 }
 
 export function salvarChats(chats: ChatRoom[], throwOnError = false): void {
+  if (!MOCK_API) throw new Error("Conversas devem ser salvas pelo servidor.");
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chats));
@@ -387,6 +390,7 @@ export function marcarMensagensComoLidas(chatId: string, usuarioId: string): voi
 
 export function obterAvatarUsuario(usuarioId: string, fallback?: string): string | undefined {
   if (fallback) return fallback;
+  if (!MOCK_API) return undefined;
   if (typeof window === "undefined" || !usuarioId) return undefined;
   try {
     const local = localStorage.getItem(`safradireta_avatar_${usuarioId}`);
@@ -652,4 +656,3 @@ export function encerrarChatsDeTerceiros(
   }
   return encerrados;
 }
-

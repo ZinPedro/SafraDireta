@@ -9,6 +9,14 @@ from app.services import anuncio_service, midia_service
 router = APIRouter(prefix="/api/vendedor/anuncios", tags=["Anúncios"])
 
 
+@router.get("", summary="Listar todos os anúncios do vendedor")
+def listar(
+    atual: dict = Depends(vendedor_habilitado),
+    conn: Connection = Depends(get_connection),
+):
+    return {"itens": anuncio_service.listar_anuncios_do_vendedor(conn, atual["conta_id"])}
+
+
 @router.post(
     "",
     status_code=201,

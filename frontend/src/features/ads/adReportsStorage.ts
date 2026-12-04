@@ -1,4 +1,5 @@
 import type { MarketplaceAd } from "./ads.types";
+import { MOCK_API } from "../../dev/mockApi";
 
 export const AD_REPORTS_STORAGE_KEY = "safradireta_ad_reports_v1";
 export const AD_REPORT_MIN_DESC_LENGTH = 15;
@@ -95,6 +96,7 @@ export function categoriaExigeDescricao(categoria: AdReportCategory): boolean {
 }
 
 export function listarDenunciasStorage(): AdReport[] {
+  if (!MOCK_API) return [];
   if (typeof localStorage === "undefined") return [];
   try {
     const raw = localStorage.getItem(AD_REPORTS_STORAGE_KEY);
@@ -162,6 +164,7 @@ export interface CreateAdReportInput {
 }
 
 export function criarDenunciaAnuncio(params: CreateAdReportInput): AdReport {
+  if (!MOCK_API) throw new Error("Denúncias devem ser registradas pelo servidor.");
   const { anuncio, denuncianteId, denuncianteNome, categoria, descricao } = params;
 
   if (!denuncianteId) {
@@ -416,4 +419,3 @@ export function deliberarDenunciasAnuncio(params: {
 
   return { todas: atualizadas, afetadas };
 }
-

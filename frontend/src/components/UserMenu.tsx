@@ -5,7 +5,7 @@ import { routes } from "../data/site";
 import { useAuth } from "../context/authContext";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
-import { obterFavoritosIds } from "../features/ads/favoritesStorage";
+import { listarAnunciosFavoritados, obterFavoritosIds } from "../features/ads/favoritesStorage";
 import { CHATS_STORAGE_KEY, obterTotalNaoLidas } from "../features/chat/chatStorage";
 import { apiObterTotalNaoLidasChat } from "../features/chat/chatApi";
 import "./UserMenu.css";
@@ -42,6 +42,11 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
 
   useEffect(() => {
     let mounted = true;
+    if (session?.conta?.id && session.token) {
+      listarAnunciosFavoritados(session.conta.id, session.token)
+        .then((ads) => { if (mounted) setFavCount(ads.length); })
+        .catch(() => { if (mounted) setFavCount(0); });
+    }
     const handleUpdate = () => {
       if (session?.conta?.id) {
         setFavCount(obterFavoritosIds(session.conta.id).length);

@@ -46,6 +46,20 @@ def test_anuncio_fica_ligado_ao_vendedor_do_token(client, vendedor):
     assert a["vendedorId"] == vendedor["id"]
 
 
+def test_listagem_do_vendedor_inclui_pausados_sem_expor_outro_vendedor(client, criar_vendedor):
+    dono = criar_vendedor()
+    outro = criar_vendedor()
+    anuncio = _criar(client, dono, corpo_animal()).json()
+    _criar(client, outro, corpo_animal())
+    pausa = client.post(f"/api/vendedor/anuncios/{anuncio['id']}/pausar", headers=dono["headers"])
+    assert pausa.status_code == 200, pausa.text
+
+    resposta = client.get("/api/vendedor/anuncios", headers=dono["headers"])
+    assert resposta.status_code == 200, resposta.text
+    assert [item["id"] for item in resposta.json()["itens"]] == [anuncio["id"]]
+    assert resposta.json()["itens"][0]["estadoComercial"] == "PAUSADO"
+
+
 def test_conta_sem_habilitacao_nao_cria(client, criar_pf):
     r = _criar(client, criar_pf(), corpo_animal())
     assert r.status_code == 403 and r.json()["erro"]["codigo"] == "PROIBIDO"

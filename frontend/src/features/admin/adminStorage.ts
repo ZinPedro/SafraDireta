@@ -277,6 +277,7 @@ interface StoredMockProfile {
 
 function carregarTodosPerfisLocais(): Map<string, StoredMockProfile> {
   const map = new Map<string, StoredMockProfile>();
+  if (!MOCK_API) return map;
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -418,6 +419,7 @@ export const KNOWN_REAL_ACCOUNTS: KnownAccountInfo[] = [
 ];
 
 export function resolverDadosConta(id: string, email?: string, nome?: string): KnownAccountInfo | undefined {
+  if (!MOCK_API) return undefined;
   const cleanEmail = email?.trim().toLowerCase();
   const cleanNome = nome?.trim().toLowerCase();
 
@@ -2803,6 +2805,7 @@ export function obterFichaCompletaProdutor(produtorId: string): ProducerFullProf
 export function obterSeloVerificadoProdutorExplicito(
   produtorId?: string | null
 ): boolean | undefined {
+  if (!MOCK_API) return undefined;
   if (!produtorId || typeof localStorage === "undefined") return undefined;
   try {
     const rawProducers = localStorage.getItem(ADMIN_PRODUCERS_STORAGE_KEY);

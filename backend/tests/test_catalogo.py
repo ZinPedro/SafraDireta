@@ -64,6 +64,8 @@ def test_catalogo_e_publico_e_traz_o_resumo(client, vendedor, criar_anuncio):
     assert (item["cidade"], item["uf"]) == ("Campinas", "SP")
     assert item["precoTotal"] == 50000 and item["precoPorCabeca"] == 5000
     assert item["quantidadeCabecas"] == 10 and item["capa"] is None
+    assert item["vendedor"]["id"] == vendedor["id"]
+    assert item["raca"] == "Nelore" and item["pesoMedioKg"] == 480
     assert {"pagina", "tamanho", "total"} <= set(corpo)
     assert "vendedorId" not in item
 

@@ -11,6 +11,7 @@ import {
   removerDocumentoArquivoDoIndexedDB,
 } from "./adsDocumentStorage";
 import { Icon } from "../../components/Icon";
+import { MOCK_API } from "../../dev/mockApi";
 
 export interface AdDocumentsSectionProps {
   documentos: AdDocumentItem[];
@@ -46,6 +47,10 @@ export function AdDocumentsSection({
 
   function processarArquivosDocumento(arquivos: FileList | File[]) {
     setDocError(null);
+    if (!MOCK_API) {
+      setDocError("O envio de documentos no anúncio ainda não está disponível no servidor.");
+      return;
+    }
     const lista = Array.from(arquivos);
     if (lista.length === 0) return;
 

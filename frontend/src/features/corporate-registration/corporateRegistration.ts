@@ -1,5 +1,6 @@
 import { getSession, saveSession } from "../../context/session";
 import { registrarEmpresaParaValidacao } from "../admin/adminStorage";
+import { MOCK_API } from "../../dev/mockApi";
 export interface CorporateRegistrationData {
   company: {
     cnpj: string;
@@ -72,6 +73,14 @@ export const registerCorporateAccount: RegisterCorporateAccount = async (data: C
       const res = await response.json();
       if (res.token) {
         saveSession(res.token, res.conta, res.vendedor?.estado ?? null);
+      }
+      if (!MOCK_API) {
+        return {
+          ok: true,
+          status: "registered_pending_validation",
+          protocol: res.protocol,
+          message: res.message,
+        };
       }
       const contaId = res.conta?.id || `pj-${data.company.cnpj.replace(/\D/g, "")}`;
       try {

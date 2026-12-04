@@ -62,14 +62,17 @@ export function FavoritesPage({ onOpenDialog }: FavoritesPageProps) {
     };
   }, [session]);
 
-  const handleRemoverFavorito = (e: React.MouseEvent, anuncioId: string, titulo: string) => {
+  const handleRemoverFavorito = async (e: React.MouseEvent, anuncioId: string, titulo: string) => {
     e.stopPropagation();
     if (!session?.conta?.id) return;
 
-    alternarFavoritoStorage(session.conta.id, anuncioId, session?.token);
-    setFavoritos((atuais) => atuais.filter((a) => a.id !== anuncioId));
-
-    setToastMessage(`"${titulo}" removido dos favoritos.`);
+    try {
+      await alternarFavoritoStorage(session.conta.id, anuncioId, session.token);
+      setFavoritos((atuais) => atuais.filter((a) => a.id !== anuncioId));
+      setToastMessage(`"${titulo}" removido dos favoritos.`);
+    } catch (error) {
+      setToastMessage(error instanceof Error ? error.message : "Não foi possível remover o favorito.");
+    }
     setTimeout(() => {
       setToastMessage((msg) => (msg?.includes(titulo) ? null : msg));
     }, 3500);

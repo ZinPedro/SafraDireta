@@ -3,6 +3,7 @@ import type {
   DocumentAccessStatus,
 } from "./ads.types";
 import { criarNotificacao } from "../notifications/notificationsStorage";
+import { MOCK_API } from "../../dev/mockApi";
 
 const DB_NAME = "safradireta_ad_docs_db";
 const STORE_NAME = "anuncio_documentos";
@@ -262,6 +263,7 @@ export async function solicitarAcessoDocumentos(
   mensagem: string,
   token?: string
 ): Promise<AdDocumentAccessRequest> {
+  if (!MOCK_API && !token) throw new Error("Entre novamente para solicitar acesso aos documentos.");
   // 1. Se houver token, tenta cadastrar via API REST primeiro
   if (token) {
     try {
@@ -280,6 +282,8 @@ export async function solicitarAcessoDocumentos(
           respondidoEm: apiResp.respondida_em || apiResp.respondido_em,
           motivoRecusa: apiResp.motivo_recusa,
         };
+
+        if (!MOCK_API) return novaApiReq;
 
         // Sincroniza localmente para fallback
         const todas = listarTodasSolicitacoesStorage();
@@ -306,6 +310,7 @@ export async function solicitarAcessoDocumentos(
         return novaApiReq;
       }
     } catch (err) {
+      if (!MOCK_API) throw err;
       console.warn("Aviso: Falha ao solicitar acesso via API, acionando fallback local:", err);
     }
   }
@@ -361,6 +366,7 @@ export async function obterSolicitacaoComprador(
   compradorId: string,
   token?: string
 ): Promise<AdDocumentAccessRequest | null> {
+  if (!MOCK_API && !token) throw new Error("Entre novamente para consultar a solicitação.");
   // 1. Tenta obter da API se houver token
   if (token) {
     try {
@@ -379,7 +385,9 @@ export async function obterSolicitacaoComprador(
           motivoRecusa: s.motivo_recusa,
         };
       }
-    } catch {
+      if (!MOCK_API) return null;
+    } catch (error) {
+      if (!MOCK_API) throw error;
       /* fallback para storage local */
     }
   }
@@ -397,7 +405,8 @@ export async function listarSolicitacoesAnuncio(
   anuncioId: string,
   token?: string
 ): Promise<AdDocumentAccessRequest[]> {
-  const todasLocais = listarTodasSolicitacoesStorage();
+  if (!MOCK_API && !token) throw new Error("Entre novamente para consultar as solicitações.");
+  const todasLocais = MOCK_API ? listarTodasSolicitacoesStorage() : [];
   const localDoAnuncio = todasLocais.filter((s) => s.anuncioId === anuncioId);
 
   // 1. Tenta obter da API se for o dono com token
@@ -419,6 +428,8 @@ export async function listarSolicitacoesAnuncio(
           motivoRecusa: s.motivo_recusa,
         }));
 
+        if (!MOCK_API) return apiMapped;
+
         if (apiMapped.length > 0) {
           // Mescla com eventuais solicitações do mock local garantindo integridade
           const apiIds = new Set(apiMapped.map((r) => r.id));
@@ -431,7 +442,8 @@ export async function listarSolicitacoesAnuncio(
           );
         }
       }
-    } catch {
+    } catch (error) {
+      if (!MOCK_API) throw error;
       /* fallback para storage local */
     }
   }
@@ -449,6 +461,9 @@ export async function responderSolicitacaoAcesso(
   motivoRecusa: string | null = null,
   token?: string
 ): Promise<AdDocumentAccessRequest> {
+  if (!MOCK_API && (!token || status === "PENDENTE")) {
+    throw new Error("Entre novamente para responder à solicitação.");
+  }
   // 1. Tenta persistir na API se houver token e for uma decisão válida (não PENDENTE)
   if (token && status !== "PENDENTE") {
     try {
@@ -470,6 +485,8 @@ export async function responderSolicitacaoAcesso(
           respondidoEm: resp.respondida_em || resp.respondido_em || new Date().toISOString(),
           motivoRecusa: resp.motivo_recusa,
         };
+
+        if (!MOCK_API) return atualizadaApi;
 
         // Sincroniza localmente
         const todas = listarTodasSolicitacoesStorage();
@@ -499,6 +516,7 @@ export async function responderSolicitacaoAcesso(
         return atualizadaApi;
       }
     } catch (err) {
+      if (!MOCK_API) throw err;
       console.warn("Aviso: Falha ao responder solicitação via API, usando fallback local:", err);
     }
   }
@@ -585,5 +603,4 @@ export async function revogarAcessosAoEncerrarAnuncio(anuncioId: string): Promis
     salvarTodasSolicitacoesStorage(atualizadas);
   }
 }
-
 

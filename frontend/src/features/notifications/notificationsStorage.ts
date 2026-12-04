@@ -8,9 +8,11 @@ import {
 } from "./notificationsApi";
 
 const NOTIFICATIONS_STORAGE_KEY = "safradireta_notifications";
+let notificacoesEmMemoria: AppNotification[] = [];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function carregarNotificacoesRaw(): AppNotification[] {
+  if (!MOCK_API) return notificacoesEmMemoria;
   if (typeof window === "undefined" && typeof localStorage === "undefined") {
     return [];
   }
@@ -26,6 +28,11 @@ function carregarNotificacoesRaw(): AppNotification[] {
 }
 
 function salvarNotificacoesRaw(notificacoes: AppNotification[]): void {
+  if (!MOCK_API) {
+    notificacoesEmMemoria = notificacoes;
+    window.dispatchEvent(new CustomEvent("safra:notification-updated"));
+    return;
+  }
   if (typeof window === "undefined" && typeof localStorage === "undefined") {
     return;
   }
@@ -107,6 +114,8 @@ export function criarNotificacao(
     lida: false,
     criadoEm: new Date().toISOString(),
   };
+
+  if (!MOCK_API) return nova;
 
   // Mantém até 100 notificações mais recentes no storage para evitar crescimento infinito
   const atualizadas = [nova, ...todas].slice(0, 100);
@@ -227,6 +236,7 @@ export async function sincronizarNotificacoesComBackend(
 
     return { itens: remotas, naoLidas: resp.naoLidas ?? 0 };
   } catch {
+    if (!MOCK_API) salvarNotificacoesRaw([]);
     return null;
   }
 }
@@ -252,6 +262,12 @@ export async function marcarComoLidaAsync(
   usuarioId?: string,
   token?: string
 ): Promise<void> {
+  if (!MOCK_API) {
+    if (!token || !UUID_RE.test(notificationId)) throw new Error("Notificação inválida ou sessão expirada.");
+    await apiMarcarNotificacaoLida(token, notificationId);
+    marcarComoLida(notificationId, usuarioId);
+    return;
+  }
   marcarComoLida(notificationId, usuarioId);
   if (token && !token.startsWith("admin-") && UUID_RE.test(notificationId)) {
     try {
@@ -266,6 +282,12 @@ export async function marcarTodasComoLidasAsync(
   usuarioId: string,
   token?: string
 ): Promise<void> {
+  if (!MOCK_API) {
+    if (!token) throw new Error("Entre novamente para marcar as notificações.");
+    await apiMarcarTodasNotificacoesLidas(token);
+    marcarTodasComoLidas(usuarioId);
+    return;
+  }
   marcarTodasComoLidas(usuarioId);
   if (token && !token.startsWith("admin-")) {
     try {

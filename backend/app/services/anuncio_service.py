@@ -158,6 +158,16 @@ def criar_anuncio(conn: Connection, atual: dict, dados) -> dict:
 
 # ---------------------------------------------------------------- leitura
 
+def listar_anuncios_do_vendedor(conn: Connection, vendedor_id) -> list[dict]:
+    """Lista todos os anuncios do dono, inclusive pausados e encerrados."""
+    ids = conn.execute(
+        """SELECT id FROM safradireta.anuncio
+           WHERE vendedor_id = %s
+           ORDER BY criado_em DESC, id DESC""",
+        (vendedor_id,),
+    ).fetchall()
+    return [obter_anuncio(conn, linha["id"]) for linha in ids]
+
 def _num(valor):
     return None if valor is None else float(valor)
 
@@ -169,10 +179,17 @@ def _por_unidade(total, quantidade):
 def obter_anuncio(conn: Connection, anuncio_id) -> dict:
     """Anuncio completo no formato do formulario (os mesmos nomes que o front envia)."""
     a = conn.execute(
-        """SELECT a.*, p.nome AS produto_nome, l.municipio_publico, l.uf_publica, l.regiao_publica
+        """SELECT a.*, p.nome AS produto_nome, l.municipio_publico, l.uf_publica, l.regiao_publica,
+                  COALESCE(pf.nome, e.nome_fantasia, e.razao_social, vc.nome_publico) AS vendedor_nome,
+                  COALESCE(pf.avatar_url, e.logo_url) AS vendedor_avatar,
+                  hv.nome_propriedade
            FROM safradireta.anuncio a
            JOIN safradireta.produto p ON p.id = a.produto_id
            LEFT JOIN safradireta.localizacao_anuncio l ON l.anuncio_id = a.id
+           JOIN safradireta.conta vc ON vc.id = a.vendedor_id
+           LEFT JOIN safradireta.perfil_pf pf ON pf.conta_id = vc.id
+           LEFT JOIN safradireta.empresa e ON e.conta_id = vc.id
+           LEFT JOIN safradireta.habilitacao_vendedor hv ON hv.conta_id = vc.id
            WHERE a.id = %s""",
         (anuncio_id,),
     ).fetchone()
@@ -189,6 +206,8 @@ def obter_anuncio(conn: Connection, anuncio_id) -> dict:
     resposta = {
         "id": str(a["id"]),
         "vendedorId": str(a["vendedor_id"]),
+        "vendedor": {"id": str(a["vendedor_id"]), "nome": a["vendedor_nome"],
+                      "avatarUrl": a["vendedor_avatar"], "nomePropriedade": a["nome_propriedade"]},
         "produto": {"id": str(a["produto_id"]), "nome": a["produto_nome"]},
         "estadoComercial": a["estado_comercial"],
         "versao": a["versao"],

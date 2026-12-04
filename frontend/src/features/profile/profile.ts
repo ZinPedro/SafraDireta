@@ -4,6 +4,7 @@ import { formatCnpj, formatCpf, isValidCpf } from "../corporate-registration/cor
 import type { SellerCategory } from "../seller-upgrade/sellerUpgrade";
 import { sincronizarProdutorNosAnuncios } from "../ads/adsStorage";
 import { registrarProdutorParaGovernanca, sincronizarDadosEmpresaAdmin } from "../admin/adminStorage";
+import { MOCK_API } from "../../dev/mockApi";
 
 export { formatCep, formatCnpj, formatCpf, formatPhone, isValidCpf, ufs } from "../corporate-registration/corporateRegistration";
 export { sellerCategories } from "../seller-upgrade/sellerUpgrade";
@@ -158,11 +159,11 @@ function normalizeProfile(raw: Record<string, unknown>, session: Session): UserP
       account: {
         id: session.conta.id, tipo: session.conta.tipo, nome: session.conta.nome, email: session.conta.email,
         cpfCnpj: "", telefone: "",
-        avatarUrl: (nested.account?.avatarUrl as string | undefined) || session.avatarUrl,
+        avatarUrl: (nested.account?.avatarUrl as string | undefined) || (MOCK_API ? session.avatarUrl : undefined),
         ...nested.account,
         razaoSocial,
         nomeFantasia,
-        ...(session.avatarUrl ? { avatarUrl: (nested.account?.avatarUrl as string | undefined) || session.avatarUrl } : {}),
+        ...(MOCK_API && session.avatarUrl ? { avatarUrl: (nested.account?.avatarUrl as string | undefined) || session.avatarUrl } : {}),
       },
       representantes,
       address: { ...emptyAddress, ...nested.address },
@@ -219,7 +220,7 @@ async function withHabilitacao(profile: UserProfileData, session: Session): Prom
 }
 
 async function fetchRealProfile(session: Session): Promise<ProfileLoadResult> {
-  if (session.conta.tipo === "ADMIN" || session.token.startsWith("admin-")) {
+  if (MOCK_API && (session.conta.tipo === "ADMIN" || session.token.startsWith("admin-"))) {
     return { ok: true, profile: mockRead(session) };
   }
   try {
@@ -232,6 +233,9 @@ async function fetchRealProfile(session: Session): Promise<ProfileLoadResult> {
     }
     if (!response.ok) return { ok: false, reason: "unavailable", message: "Não foi possível carregar seu perfil agora. Tente novamente mais tarde." };
     const profile = normalizeProfile(await response.json(), getSession() ?? session);
+    if (!MOCK_API) {
+      return { ok: true, profile: await withHabilitacao(profile, getSession() ?? session) };
+    }
     try {
       localStorage.removeItem("safradireta_farm_banner");
       const savedBanner =
@@ -300,7 +304,7 @@ async function fetchRealProfile(session: Session): Promise<ProfileLoadResult> {
 export const loadUserProfile: LoadUserProfile = async () => {
   const session = getSession();
   if (!session) return { ok: false, reason: "unauthorized", message: "Entre na sua conta para acessar o perfil." };
-  if (session.conta.tipo === "ADMIN" || session.token.startsWith("admin-")) {
+  if (MOCK_API && (session.conta.tipo === "ADMIN" || session.token.startsWith("admin-"))) {
     await new Promise((r) => setTimeout(r, 80));
     return { ok: true, profile: mockRead(session) };
   }
@@ -411,6 +415,9 @@ export const updateUserProfile: UpdateUserProfile = async (data) => {
   }
 
   const body: Record<string, unknown> = {};
+  if (!MOCK_API && (data.seller?.bannerUrl !== undefined || data.account?.avatarUrl?.startsWith("data:") || data.account?.avatarUrl === "")) {
+    return { ok: false, reason: "validation_error", message: "O envio de banner ou avatar em arquivo ainda não está disponível no servidor." };
+  }
   if (data.account?.nome?.trim()) {
     body.name = data.account.nome.trim().replace(/\s+/g, " ");
   }
@@ -492,7 +499,7 @@ export const updateUserProfile: UpdateUserProfile = async (data) => {
     }
   }
 
-  if (data.account?.avatarUrl !== undefined) {
+  if (MOCK_API && data.account?.avatarUrl !== undefined) {
     if (data.account.avatarUrl) {
       if (session.conta?.id) {
         localStorage.setItem(`safradireta_avatar_${session.conta.id}`, data.account.avatarUrl);
@@ -554,6 +561,12 @@ export const updateUserProfile: UpdateUserProfile = async (data) => {
     }
     if (!response.ok) return { ok: false, reason: "unavailable", message: "Não foi possível salvar agora. Tente novamente mais tarde." };
     const saved = await response.json().catch(() => null);
+    if (!MOCK_API) {
+      if (saved?.conta?.nome) updateSession({ conta: { nome: saved.conta.nome } });
+      const reloaded = await fetchRealProfile(getSession() ?? session);
+      if (!reloaded.ok) return { ok: false, reason: reloaded.reason, message: reloaded.message };
+      return { ok: true, message: "Perfil salvo com sucesso.", updatedProfile: reloaded.profile };
+    }
     if (saved?.conta?.nome) updateSession({ conta: { nome: saved.conta.nome } });
     if (saved?.conta?.avatar_url || saved?.conta?.avatarUrl) {
       updateSession({ avatarUrl: saved.conta.avatar_url || saved.conta.avatarUrl });

@@ -31,6 +31,13 @@ export function PublicProducerProfilePage() {
           setProfile(perfilRes);
           setAds(anunciosRes);
         })
+        .catch((error) => {
+          if (isMounted) {
+            setProfile(null);
+            setAds([]);
+            console.error("Não foi possível carregar a vitrine do produtor:", error);
+          }
+        })
         .finally(() => {
           if (isMounted) setIsLoading(false);
         });

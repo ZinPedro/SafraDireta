@@ -55,6 +55,7 @@ import { obterDenunciaAtivaUsuarioNoAnuncio } from "./adReportsStorage";
 import type { AdReport, AdReportCategory } from "./adReportsStorage";
 import {
   alternarFavoritoStorage,
+  listarAnunciosFavoritados,
   verificarIsFavorito,
 } from "./favoritesStorage";
 import { useCart } from "../cart/cartContext";
@@ -349,15 +350,21 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
 
   useEffect(() => {
     if (!session?.conta?.id || !id) return;
-    const pendingId = sessionStorage.getItem("safra_pending_favorite");
-    if (pendingId) {
-      sessionStorage.removeItem("safra_pending_favorite");
-      alternarFavoritoStorage(session.conta.id, pendingId, session?.token);
-      queueMicrotask(() => {
-        setIsFavorito(true);
-      });
-      window.dispatchEvent(new CustomEvent("safra:favorites-updated"));
-    }
+    let active = true;
+    listarAnunciosFavoritados(session.conta.id, session.token)
+      .then(async () => {
+        if (!active) return;
+        const pendingId = sessionStorage.getItem("safra_pending_favorite");
+        if (pendingId) {
+          sessionStorage.removeItem("safra_pending_favorite");
+          if (!verificarIsFavorito(session.conta.id, pendingId)) {
+            await alternarFavoritoStorage(session.conta.id, pendingId, session.token);
+          }
+        }
+        setIsFavorito(verificarIsFavorito(session.conta.id, id));
+      })
+      .catch((error) => { if (active) setActiveToast(error.message); });
+    return () => { active = false; };
   }, [session, id]);
 
   useEffect(() => {
@@ -507,20 +514,20 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
     return () => window.removeEventListener("safra:favorites-updated", handleUpdate);
   }, [session, id]);
 
-  const handleToggleFavorito = () => {
+  const handleToggleFavorito = async () => {
     if (!id) return;
     if (!session?.conta?.id) {
       sessionStorage.setItem("safra_pending_favorite", id);
       onOpenDialog?.("login");
       return;
     }
-    const novoEstado = alternarFavoritoStorage(session.conta.id, id, session?.token);
-    setIsFavorito(novoEstado);
-    setActiveToast(
-      novoEstado
-        ? "Lote salvo nos seus favoritos!"
-        : "Lote removido dos seus favoritos."
-    );
+    try {
+      const novoEstado = await alternarFavoritoStorage(session.conta.id, id, session.token);
+      setIsFavorito(novoEstado);
+      setActiveToast(novoEstado ? "Lote salvo nos seus favoritos!" : "Lote removido dos seus favoritos.");
+    } catch (error) {
+      setActiveToast(error instanceof Error ? error.message : "Não foi possível alterar o favorito.");
+    }
   };
 
   const fotos = anuncio?.fotos && anuncio.fotos.length > 0 ? anuncio.fotos : [anuncio?.imagemUrl || ""];
@@ -558,9 +565,9 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
         if (!isMounted) return;
         setAnuncio(resultado);
         if (resultado) {
-          obterPerfilProdutorPublico(resultado.vendedorId).then((perfil) => {
-            if (isMounted) setProducerProfile(perfil);
-          });
+          obterPerfilProdutorPublico(resultado.vendedorId)
+            .then((perfil) => { if (isMounted) setProducerProfile(perfil); })
+            .catch(() => { if (isMounted) setProducerProfile(null); });
           if (resultado.status === "ATIVO") {
             apiObterLocalizacaoAnuncio(resultado.id)
               .then((loc) => {
@@ -572,6 +579,12 @@ export function AdDetailPage({ onOpenDialog }: AdDetailPageProps) {
           } else {
             setLocalizacaoApi(null);
           }
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setAnuncio(null);
+          setActiveToast(error instanceof Error ? error.message : "Não foi possível carregar o anúncio.");
         }
       })
       .finally(() => {

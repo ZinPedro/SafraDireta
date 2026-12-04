@@ -80,6 +80,7 @@ import {
   apiCriarAnuncioBackend,
   apiEditarAnuncioBackend,
   apiEncerrarAnuncioBackend,
+  apiListarAnunciosDono,
   apiListarCatalogoPublico,
   apiObterAnuncioDono,
   apiObterAnuncioPublico,
@@ -175,6 +176,7 @@ function sanitizarAnunciosParaStorage(anuncios: MarketplaceAd[]): MarketplaceAd[
 }
 
 export function carregarDoStorage(): MarketplaceAd[] {
+  if (!MOCK_API) return [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -224,6 +226,7 @@ export function carregarDoStorage(): MarketplaceAd[] {
 }
 
 function salvarNoStorage(anuncios: MarketplaceAd[]): boolean {
+  if (!MOCK_API) return false;
   try {
     const limpos = sanitizarAnunciosParaStorage(anuncios);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(limpos));
@@ -258,6 +261,7 @@ function salvarNoStorage(anuncios: MarketplaceAd[]): boolean {
 }
 
 export function hidratarAnuncioComPerfil<T extends MarketplaceAd>(anuncio: T): T {
+  if (!MOCK_API) return anuncio;
   try {
     const session = getSession();
     const isCurrentUser = Boolean(session && session.conta.id === anuncio.vendedorId);
@@ -475,6 +479,7 @@ export async function listarAnunciosMercado(
       );
     }
   } catch (apiErr) {
+    if (!MOCK_API) throw apiErr;
     console.warn("Aviso: consulta ao catálogo na API falhou:", apiErr);
   }
 
@@ -493,7 +498,7 @@ export async function listarAnunciosMercado(
     ? combinados
     : combinados.sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime());
 
-  const resultado = await Promise.all(
+  const resultado = !MOCK_API ? todos : await Promise.all(
     todos.map(async (anuncio) => {
       try {
         const midias = await obterMidiasDoIndexedDB(anuncio.id);
@@ -523,6 +528,13 @@ export async function listarAnunciosMercado(
 
 export async function listarMeusAnuncios(vendedorId: string, idsDosPedidos: string[] = []): Promise<MarketplaceAd[]> {
   const session = getSession();
+  if (!MOCK_API) {
+    if (!session?.token || session.conta.id !== vendedorId) {
+      throw new Error("Entre novamente para consultar seus anúncios.");
+    }
+    const itens = await apiListarAnunciosDono(session.token);
+    return itens.map((item) => adaptarAnuncioDaApiParaFrontend(item));
+  }
   const cacheLocal = carregarDoStorage();
   const anuncios = MOCK_API ? carregarDoStorage() : [];
 
@@ -590,6 +602,15 @@ export async function listarMeusAnuncios(vendedorId: string, idsDosPedidos: stri
 }
 
 export async function listarAnunciosPublicosProdutor(vendedorId: string): Promise<MarketplaceAd[]> {
+  if (!MOCK_API) {
+    const itens: MarketplaceAd[] = [];
+    for (let pagina = 1; ; pagina += 1) {
+      const resp = await apiListarCatalogoPublico({ vendedorId, pagina, tamanho: 50 });
+      itens.push(...resp.itens.map((item) => adaptarAnuncioDaApiParaFrontend(item)));
+      if (!resp.itens.length || pagina * 50 >= resp.total) break;
+    }
+    return itens;
+  }
   const anuncios = MOCK_API ? carregarDoStorage() : [];
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vendedorId);
 
@@ -655,6 +676,19 @@ export async function listarAnunciosPublicosProdutor(vendedorId: string): Promis
 }
 
 export async function obterAnuncioPorId(id: string): Promise<MarketplaceAd | null> {
+  if (!MOCK_API) {
+    const session = getSession();
+    if (session?.token) {
+      try {
+        return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(id, session.token));
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (status !== 403 && status !== 404) throw error;
+        // O anuncio pode pertencer a outro vendedor; a rota publica decide a visibilidade.
+      }
+    }
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioPublico(id));
+  }
   await new Promise((resolve) => setTimeout(resolve, 60));
   const anuncios = carregarDoStorage();
   const encontrado = anuncios.find((a) => a.id === id);
@@ -707,6 +741,31 @@ export async function obterAnuncioPorId(id: string): Promise<MarketplaceAd | nul
 }
 
 export async function obterPerfilProdutorPublico(vendedorId: string): Promise<PublicProducerProfile | null> {
+  if (!MOCK_API) {
+    const apiPerfil = await apiObterPerfilPublico(vendedorId, getSession()?.token);
+    if (!apiPerfil.vendedor) return null;
+    const vendedor = apiPerfil.vendedor;
+    return {
+      id: apiPerfil.id,
+      nome: apiPerfil.nome,
+      avatarUrl: apiPerfil.avatarUrl || undefined,
+      farmName: vendedor.nomePropriedade || "",
+      bio: vendedor.bio || "",
+      city: vendedor.cidade || "",
+      state: vendedor.uf || "",
+      publicPhone: vendedor.telefoneComercial || "",
+      categories: vendedor.categorias,
+      hasOwnTransport: vendedor.possuiTransporte,
+      transport: vendedor.possuiTransporte ? "own" : "buyer",
+      hasVerifiedBadge: vendedor.seloVerificado,
+      seloVerificado: vendedor.seloVerificado,
+      reputacao: apiPerfil.reputacao ? {
+        media: apiPerfil.reputacao.media ?? 0,
+        total: apiPerfil.reputacao.totalAvaliacoes,
+      } : undefined,
+      avaliacoes: apiPerfil.avaliacoes,
+    };
+  }
   const session = getSession();
   const isCurrentUser = Boolean(session && session.conta.id === vendedorId);
   const anuncios = carregarDoStorage();
@@ -928,7 +987,7 @@ export async function listarTodosProdutoresPublicos(): Promise<PublicProducerLis
   await new Promise((resolve) => setTimeout(resolve, 60));
 
   const session = getSession();
-  let todosAnuncios = carregarDoStorage();
+  let todosAnuncios = MOCK_API ? carregarDoStorage() : [];
   try {
     const ativos: MarketplaceAd[] = [];
     for (let pagina = 1; ; pagina += 1) {
@@ -936,11 +995,32 @@ export async function listarTodosProdutoresPublicos(): Promise<PublicProducerLis
       ativos.push(...itens.map((item) => adaptarAnuncioDaApiParaFrontend(item)));
       if (!itens.length || pagina * 50 >= total) break;
     }
-    todosAnuncios = ativos;
-  } catch {
-    // Usa o catálogo local quando o catálogo público está indisponível.
+
+    const semVendedor = ativos.filter((a) => !a.vendedorId && a.id);
+    if (semVendedor.length > 0) {
+      const detalhes = await Promise.allSettled(
+        semVendedor.map((a) => apiObterAnuncioPublico(a.id))
+      );
+      const vendedorPorAnuncio = new Map<string, string>();
+      detalhes.forEach((res, idx) => {
+        if (res.status === "fulfilled" && res.value) {
+          const vid = String(res.value.vendedor?.id || res.value.vendedorId || "");
+          if (vid) {
+            vendedorPorAnuncio.set(semVendedor[idx].id, vid);
+          }
+        }
+      });
+      todosAnuncios = ativos.map((a) => {
+        const resolvedId = a.vendedorId || vendedorPorAnuncio.get(a.id) || "";
+        return resolvedId === a.vendedorId ? a : { ...a, vendedorId: resolvedId };
+      });
+    } else {
+      todosAnuncios = ativos;
+    }
+  } catch (error) {
+    if (!MOCK_API) throw error;
   }
-  const produtoresAdmin = listarProdutoresAdmin();
+  const produtoresAdmin = MOCK_API ? listarProdutoresAdmin() : [];
 
   // Mapeia contagem de anúncios ativos por vendedorId
   const anunciosAtivosPorVendedor = new Map<string, number>();
@@ -971,7 +1051,7 @@ export async function listarTodosProdutoresPublicos(): Promise<PublicProducerLis
   });
 
   // 3. Usuário logado se for vendedor habilitado
-  if (
+  if (MOCK_API &&
     session &&
     session.conta.tipo !== "ADMIN" &&
     !BUYER_ONLY_ACCOUNT_IDS.has(session.conta.id) &&
@@ -1043,6 +1123,9 @@ export async function criarAnuncioAnimal(
   session: Session,
   farmNameParam?: string
 ): Promise<AnimalLotAd> {
+  if (!MOCK_API && input.documentos?.length) {
+    throw new Error("A publicação com documentos ainda não está disponível no servidor.");
+  }
   await new Promise((resolve) => setTimeout(resolve, 150));
   const anuncios = carregarDoStorage();
 
@@ -1097,6 +1180,10 @@ export async function criarAnuncioAnimal(
     }
   } else if (!MOCK_API) {
     throw new Error("Sua sessão não está conectada ao backend. Entre novamente antes de publicar.");
+  }
+
+  if (!MOCK_API) {
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(finalId, session.token)) as AnimalLotAd;
   }
 
   const fotos = input.fotos && input.fotos.length > 0 ? input.fotos : [defaultFarmImage];
@@ -1154,6 +1241,9 @@ export async function criarAnuncioGraos(
   session: Session,
   farmNameParam?: string
 ): Promise<GrainLotAd> {
+  if (!MOCK_API && input.documentos?.length) {
+    throw new Error("A publicação com documentos ainda não está disponível no servidor.");
+  }
   await new Promise((resolve) => setTimeout(resolve, 150));
   const anuncios = carregarDoStorage();
 
@@ -1223,6 +1313,10 @@ export async function criarAnuncioGraos(
     throw new Error("Sua sessão não está conectada ao backend. Entre novamente antes de publicar.");
   }
 
+  if (!MOCK_API) {
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(finalId, session.token)) as GrainLotAd;
+  }
+
   const fotos = input.fotos && input.fotos.length > 0 ? input.fotos : [harvestSunsetImage];
   const imagemCapa = fotos[0] || harvestSunsetImage;
 
@@ -1285,7 +1379,7 @@ export async function atualizarAnuncio(
   session: Session
 ): Promise<MarketplaceAd> {
   await new Promise((resolve) => setTimeout(resolve, 150));
-  const anuncios = carregarDoStorage();
+  const anuncios = MOCK_API ? carregarDoStorage() : [];
   let index = anuncios.findIndex((a) => a.id === id);
   if (index === -1) {
     if (session?.token) {
@@ -1296,8 +1390,8 @@ export async function atualizarAnuncio(
           anuncios.push(adaptado);
           index = anuncios.length - 1;
         }
-      } catch {
-        /* fallback */
+      } catch (error) {
+        if (!MOCK_API) throw error;
       }
     }
   }
@@ -1312,6 +1406,14 @@ export async function atualizarAnuncio(
 
   if (existente.status === "VENDIDO" || existente.status === "CANCELADO") {
     throw new Error("Lotes encerrados (vendidos ou cancelados) não podem ser editados.");
+  }
+
+  const fotosAlteradas = input.fotos !== undefined &&
+    JSON.stringify(input.fotos) !== JSON.stringify(existente.fotos || []);
+  const videoAlterado = input.video !== undefined &&
+    JSON.stringify(input.video) !== JSON.stringify(existente.video);
+  if (!MOCK_API && (fotosAlteradas || videoAlterado || Boolean(input.documentos?.length))) {
+    throw new Error("A edição de mídias e documentos ainda não está disponível no servidor.");
   }
 
   if (session?.token) {
@@ -1352,8 +1454,13 @@ export async function atualizarAnuncio(
         await apiEditarAnuncioBackend(id, payloadApi, session.token);
       }
     } catch (apiErr) {
+      if (!MOCK_API) throw apiErr;
       console.warn("Aviso: atualização na API falhou, atualizando localmente:", apiErr);
     }
+  }
+
+  if (!MOCK_API) {
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(id, session.token));
   }
 
   const agora = new Date().toISOString();
@@ -1532,6 +1639,12 @@ export async function alternarStatusAnuncio(
   novoStatus: "ATIVO" | "PAUSADO",
   session: Session
 ): Promise<MarketplaceAd> {
+  if (!MOCK_API) {
+    if (!session.token) throw new Error("Entre novamente para alterar o anúncio.");
+    if (novoStatus === "PAUSADO") await apiPausarAnuncioBackend(id, session.token);
+    else await apiReativarAnuncioBackend(id, session.token);
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(id, session.token));
+  }
   await new Promise((resolve) => setTimeout(resolve, 100));
   const anuncios = carregarDoStorage();
   let index = anuncios.findIndex((a) => a.id === id);
@@ -1631,6 +1744,11 @@ export async function encerrarAnuncio(
   payload: EncerramentoAnuncioPayload,
   session: Session
 ): Promise<MarketplaceAd> {
+  if (!MOCK_API) {
+    if (!session.token) throw new Error("Entre novamente para encerrar o anúncio.");
+    await apiEncerrarAnuncioBackend(id, payload, session.token);
+    return adaptarAnuncioDaApiParaFrontend(await apiObterAnuncioDono(id, session.token));
+  }
   await new Promise((resolve) => setTimeout(resolve, 120));
   const anuncios = carregarDoStorage();
   let index = anuncios.findIndex((a) => a.id === id);

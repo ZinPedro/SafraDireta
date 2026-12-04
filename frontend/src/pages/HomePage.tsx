@@ -44,9 +44,15 @@ export function HomePage({
     const carregar = () => {
       listarAnunciosMercado().then((res) => {
         if (isMounted) setAnuncios(res.slice(0, 6));
+      }).catch((error) => {
+        if (isMounted) setAnuncios([]);
+        console.error("Falha ao carregar o mercado:", error);
       });
       listarTodosProdutoresPublicos().then((res) => {
         if (isMounted) setProdutores(res.slice(0, 3));
+      }).catch((error) => {
+        if (isMounted) setProdutores([]);
+        console.error("Falha ao carregar produtores:", error);
       });
     };
     carregar();

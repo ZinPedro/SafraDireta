@@ -70,7 +70,10 @@ export function MyAdsPage({ onOpenDialog }: MyAdsPageProps) {
         if (isMounted) setAnuncios(resultado);
       })
       .catch(() => {
-        if (isMounted) setToastMessage("Não foi possível carregar os anúncios.");
+        if (isMounted) {
+          setAnuncios([]);
+          setToastMessage("Não foi possível carregar os anúncios.");
+        }
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);

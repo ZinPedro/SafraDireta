@@ -10,6 +10,7 @@ import type { GrainCrop, MarketplaceAd } from "./ads.types";
 import { correspondeBuscaAnuncio, listarAnunciosMercado } from "./adsStorage";
 import {
   alternarFavoritoStorage,
+  listarAnunciosFavoritados,
   obterFavoritosIds,
 } from "./favoritesStorage";
 import {
@@ -138,6 +139,7 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
 
   const [anuncios, setAnuncios] = useState<MarketplaceAd[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   // Deriva categoria e cultura da URL (Single Source of Truth)
   const catParam = searchParams.get("categoria");
@@ -298,7 +300,16 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
       ordem: ordenacaoAtiva,
     })
       .then((resultado) => {
-        if (isMounted) setAnuncios(resultado);
+        if (isMounted) {
+          setAnuncios(resultado);
+          setCatalogError(null);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setAnuncios([]);
+          setCatalogError(error instanceof Error ? error.message : "Não foi possível carregar o catálogo.");
+        }
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);
@@ -322,15 +333,21 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   // Sincroniza favoritos com a sessão ativa e resolve pendência pós-login (US-025)
   useEffect(() => {
     if (!session?.conta?.id) return;
-    const pendingId = sessionStorage.getItem("safra_pending_favorite");
-    if (pendingId) {
-      sessionStorage.removeItem("safra_pending_favorite");
-      alternarFavoritoStorage(session.conta.id, pendingId, session?.token);
-      queueMicrotask(() => {
+    let active = true;
+    listarAnunciosFavoritados(session.conta.id, session.token)
+      .then(async () => {
+        if (!active) return;
+        const pendingId = sessionStorage.getItem("safra_pending_favorite");
+        if (pendingId) {
+          sessionStorage.removeItem("safra_pending_favorite");
+          if (!obterFavoritosIds(session.conta.id).includes(pendingId)) {
+            await alternarFavoritoStorage(session.conta.id, pendingId, session.token);
+          }
+        }
         setFavoritosIds(obterFavoritosIds(session.conta.id));
-      });
-      window.dispatchEvent(new CustomEvent("safra:favorites-updated"));
-    }
+      })
+      .catch((error) => { if (active) window.alert(error.message); });
+    return () => { active = false; };
   }, [session]);
 
   useEffect(() => {
@@ -345,15 +362,19 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
     };
   }, [session]);
 
-  const handleToggleFavorito = (e: React.MouseEvent, anuncioId: string) => {
+  const handleToggleFavorito = async (e: React.MouseEvent, anuncioId: string) => {
     e.stopPropagation();
     if (!session?.conta?.id) {
       sessionStorage.setItem("safra_pending_favorite", anuncioId);
       onOpenDialog?.("login");
       return;
     }
-    alternarFavoritoStorage(session.conta.id, anuncioId, session?.token);
-    setFavoritosIds(obterFavoritosIds(session.conta.id));
+    try {
+      await alternarFavoritoStorage(session.conta.id, anuncioId, session.token);
+      setFavoritosIds(obterFavoritosIds(session.conta.id));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível alterar o favorito.");
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -970,6 +991,7 @@ export function MarketPage({ onOpenDialog }: MarketPageProps = {}) {
   return (
     <div className="market-page">
       <div className="container">
+        {catalogError && <p role="alert">{catalogError}</p>}
         {/* Banner / Cabeçalho do Mercado */}
         <header className="market-header">
           <div className="market-header__content">

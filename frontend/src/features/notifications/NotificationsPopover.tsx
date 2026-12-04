@@ -133,7 +133,8 @@ export function NotificationsPopover({
 
   function handleSelectNotification(notif: AppNotification) {
     if (userId) {
-      void marcarComoLidaAsync(notif.id, userId, session?.token);
+      void marcarComoLidaAsync(notif.id, userId, session?.token)
+        .catch((error) => window.alert(error.message));
     }
     setOpen(false);
     onNavigate?.();
@@ -142,7 +143,8 @@ export function NotificationsPopover({
 
   function handleMarkAllRead() {
     if (!userId) return;
-    void marcarTodasComoLidasAsync(userId, session?.token);
+    void marcarTodasComoLidasAsync(userId, session?.token)
+      .catch((error) => window.alert(error.message));
   }
 
   const isNotificationsPage = location.pathname.startsWith(routes.notifications);
